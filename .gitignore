@@ -4,31 +4,40 @@ __pycache__/
 build/
 dist/
 wheels/
-*.egg-info
+*.egg-info/
 
 # Virtual environments
-.venv
+.venv/
+venv/
 
 # Environment and secrets — never commit
 .env
 .env.*
 !.env.example
 
-# Kiro session and settings — workspace config is committed, but not personal settings
+# Private local configuration
 .kiro/settings/mcp.json
 
-# Local agent/tool workspaces and installer-generated skill symlinks
-# Canonical skill files live in .agents/skills/; these dirs only mirror them.
+# Local coding agent environments / workspaces
+.agents/
 .claude/
-.kiro/skills/
-kiri/
-freebuff/
 .freebuff/
+kiri/
+.kiro/skills/
 
 # Coverage and test artifacts
 .coverage
 htmlcov/
+coverage/
 .pytest_cache/
+
+# Local logs and database dumps
+*.log
+*.dump
+*.sql.gz
 
 # OS artifacts
 .DS_Store
+
+# Agent skill lock (local tooling)
+skills-lock.json
