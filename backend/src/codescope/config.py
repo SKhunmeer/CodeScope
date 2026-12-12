@@ -96,6 +96,29 @@ class Settings(BaseSettings):
     redis_max_connections: int = Field(default=20, ge=1)
 
     # ------------------------------------------------------------------ #
+    # GitHub App (optional until GitHub features are used)
+    # ------------------------------------------------------------------ #
+    github_app_id: str | None = Field(
+        default=None,
+        description="GitHub App ID (numeric). Required to mint App JWTs / installation tokens.",
+    )
+    github_app_private_key: str | None = Field(
+        default=None,
+        description=(
+            "GitHub App RSA private key in PEM form. Supports multiline .env values "
+            "(use \\n escapes or quoted multiline). Never log or expose this value."
+        ),
+    )
+    github_api_base_url: str = Field(
+        default="https://api.github.com",
+        description="GitHub REST API base URL (override only for tests or enterprise mocks).",
+    )
+    github_api_version: str = Field(
+        default="2022-11-28",
+        description="GitHub API version header value (X-GitHub-Api-Version).",
+    )
+
+    # ------------------------------------------------------------------ #
     # Observability — OpenTelemetry
     # ------------------------------------------------------------------ #
     otel_enabled: bool = Field(
@@ -147,6 +170,34 @@ class Settings(BaseSettings):
             raise ValueError(f"log_format must be one of {allowed}")
         return lower
 
+    @field_validator("github_app_id")
+    @classmethod
+    def validate_github_app_id(cls, v: str | None) -> str | None:
+        if v is None or v == "":
+            return None
+        s = str(v).strip()
+        if not s.isdigit():
+            raise ValueError("github_app_id must be a numeric string")
+        return s
+
+    @field_validator("github_app_private_key")
+    @classmethod
+    def validate_github_app_private_key(cls, v: str | None) -> str | None:
+        if v is None or v == "":
+            return None
+        # Allow .env escaped newlines
+        pem = v.replace("\\n", "\n").strip()
+        if "BEGIN" not in pem or "PRIVATE KEY" not in pem:
+            raise ValueError("github_app_private_key must be a PEM private key")
+        return pem
+
+    @field_validator("github_api_base_url")
+    @classmethod
+    def validate_github_api_base_url(cls, v: str) -> str:
+        if not v.startswith("http://") and not v.startswith("https://"):
+            raise ValueError("github_api_base_url must start with http:// or https://")
+        return v.rstrip("/")
+
     @model_validator(mode="after")
     def enforce_production_guards(self) -> "Settings":
         if self.is_production:
@@ -192,11 +243,12 @@ class Settings(BaseSettings):
         return _redact_dsn(self.redis_url_str)
 
     def __repr__(self) -> str:
-        # Secret-safe: DSNs always redacted.
+        # Secret-safe: DSNs and GitHub secrets never printed.
+        gh = "set" if self.github_app_id and self.github_app_private_key else "not_set"
         return (
             f"Settings(app={self.app_name!r}, env={self.environment!r}, "
             f"database={self.database_url_redacted!r}, redis={self.redis_url_redacted!r}, "
-            f"otel_enabled={self.otel_enabled}, metrics_enabled={self.metrics_enabled})"
+            f"github={gh}, otel_enabled={self.otel_enabled}, metrics_enabled={self.metrics_enabled})"
         )
 
 
