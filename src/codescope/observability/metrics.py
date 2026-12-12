@@ -1,0 +1,100 @@
+"""
+Prometheus metrics foundation.
+
+Exposed at GET /metrics in Prometheus text exposition format.
+Cardinality discipline: labels are limited to method, route template
+(never raw paths), and status class/code. No user ids, repo names,
+or URLs in labels.
+
+Milestone 0 metrics:
+- codescope_http_requests_total            (counter)  method, route, status
+- codescope_http_request_duration_seconds  (histogram) method, route, status
+- codescope_database_up                    (gauge)   1 = reachable, 0 = not
+- codescope_redis_up                       (gauge)   1 = reachable, 0 = not
+
+Future milestones plug into the same registry (see docs/observability.md):
+- codescope_job_queue_latency_seconds, codescope_worker_duration_seconds
+- codescope_indexing_duration_seconds
+- codescope_rag_retrieval_latency_seconds, codescope_embedding_duration_seconds
+  (LLM-side meters live with the LLM layer when it lands; LangSmith is
+   deliberately deferred to that milestone, not mixed in here.)
+- codescope_llm_request_latency_seconds, codescope_llm_tokens_total,
+  codescope_llm_cost_per_review (histogram)
+- codescope_cache_hit_total / codescope_cache_miss_total
+- codescope_pr_review_duration_seconds
+"""
+
+from __future__ import annotations
+
+from prometheus_client import CollectorRegistry, Counter, Gauge, Histogram
+
+from codescope.observability.logging import get_logger
+
+logger = get_logger(__name__)
+
+REGISTRY = CollectorRegistry()
+
+# Guards against double-registration when the app factory runs twice (tests).
+_http_requests_total: Counter | None = None
+_http_duration: Histogram | None = None
+_database_up: Gauge | None = None
+_redis_up: Gauge | None = None
+
+
+def init_metrics() -> CollectorRegistry:
+    """Create (once) and return the shared registry + metric objects."""
+    global _http_requests_total, _http_duration, _database_up, _redis_up  # noqa: PLW0603
+
+    if _http_requests_total is None:
+        _http_requests_total = Counter(
+            "codescope_http_requests_total",
+            "Total HTTP requests handled",
+            labelnames=["method", "route", "status"],
+            registry=REGISTRY,
+        )
+        _http_duration = Histogram(
+            "codescope_http_request_duration_seconds",
+            "HTTP request latency in seconds",
+            labelnames=["method", "route", "status"],
+            buckets=(0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0),
+            registry=REGISTRY,
+        )
+        _database_up = Gauge(
+            "codescope_database_up",
+            "PostgreSQL connectivity: 1 reachable, 0 unreachable",
+            registry=REGISTRY,
+        )
+        _redis_up = Gauge(
+            "codescope_redis_up",
+            "Redis connectivity: 1 reachable, 0 unreachable",
+            registry=REGISTRY,
+        )
+        logger.info("metrics.initialised")
+    return REGISTRY
+
+
+def record_http_request(method: str, route: str, status_code: int, duration_seconds: float) -> None:
+    """Record one completed HTTP request. Safe no-op before init_metrics()."""
+    if _http_requests_total is None or _http_duration is None:
+        return
+    labels = {"method": method, "route": route, "status": str(status_code)}
+    _http_requests_total.labels(**labels).inc()
+    _http_duration.labels(**labels).observe(max(duration_seconds, 0.0))
+
+
+def set_database_up(up: bool) -> None:
+    if _database_up is not None:
+        _database_up.set(1 if up else 0)
+
+
+def set_redis_up(up: bool) -> None:
+    if _redis_up is not None:
+        _redis_up.set(1 if up else 0)
+
+
+def render_metrics() -> bytes:
+    """Render the registry in Prometheus text format."""
+    from prometheus_client import generate_latest
+
+    init_metrics()
+    return generate_latest(REGISTRY)

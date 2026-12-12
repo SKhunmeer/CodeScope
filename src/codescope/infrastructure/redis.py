@@ -88,10 +88,17 @@ async def check_redis_connectivity() -> dict[str, str]:
         return {"status": "error", "detail": "pool not initialised"}
     try:
         pong = await _redis_pool.ping()  # type: ignore[attr-defined]
+        from codescope.observability.metrics import set_redis_up
+
         if pong:
+            set_redis_up(True)
             return {"status": "ok", "detail": "connected"}
+        set_redis_up(False)
         return {"status": "error", "detail": "ping returned unexpected response"}
     except Exception as exc:
-        logger.warning("redis.connectivity_check_failed", error=str(exc))
+        logger.warning("redis.connectivity_check_failed", error_type=type(exc).__name__)
+        from codescope.observability.metrics import set_redis_up
+
+        set_redis_up(False)
         # Return sanitized error — do not expose connection string details
         return {"status": "error", "detail": "connection failed"}

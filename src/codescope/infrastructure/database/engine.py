@@ -109,8 +109,40 @@ async def check_database_connectivity() -> dict[str, str]:
     try:
         async with _engine.connect() as conn:
             await conn.execute(text("SELECT 1"))
+        from codescope.observability.metrics import set_database_up
+
+        set_database_up(True)
         return {"status": "ok", "detail": "connected"}
     except Exception as exc:
-        logger.warning("database.connectivity_check_failed", error=str(exc))
+        logger.warning("database.connectivity_check_failed", error_type=type(exc).__name__)
+        from codescope.observability.metrics import set_database_up
+
+        set_database_up(False)
         # Return sanitized error — do not expose connection string details
         return {"status": "error", "detail": "connection failed"}
+
+
+async def check_pgvector_availability() -> dict[str, str]:
+    """
+    Probe pgvector for the /health/ready endpoint.
+
+    Checks that the `vector` extension is installed in this database.
+    Enabled by the Milestone 0 Alembic migration (CREATE EXTENSION vector).
+    Sanitized result only — never raises, never leaks connection details.
+    """
+    if _engine is None:
+        return {"status": "error", "detail": "engine not initialised"}
+    try:
+        async with _engine.connect() as conn:
+            row = (
+                await conn.execute(
+                    text("SELECT 1 FROM pg_extension WHERE extname = 'vector'")
+                )
+            ).first()
+        if row is not None:
+            return {"status": "ok", "detail": "extension installed"}
+        logger.warning("pgvector.extension_missing")
+        return {"status": "error", "detail": "extension not installed"}
+    except Exception as exc:
+        logger.warning("pgvector.check_failed", error_type=type(exc).__name__)
+        return {"status": "error", "detail": "check failed"}

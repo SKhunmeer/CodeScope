@@ -9,8 +9,37 @@ from __future__ import annotations
 
 import logging
 import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
+from uuid import uuid4
 
 import structlog
+
+
+def new_request_id() -> str:
+    """Generate a new request/correlation identifier."""
+    return uuid4().hex
+
+
+@contextmanager
+def bind_request_context(request_id: str) -> Iterator[None]:
+    """Bind request/correlation IDs to the structlog context for one request.
+
+    Both keys are bound so downstream code can log either name.
+    Context is cleared on exit to avoid leaking across requests.
+    """
+    structlog.contextvars.bind_contextvars(request_id=request_id, correlation_id=request_id)
+    try:
+        yield
+    finally:
+        structlog.contextvars.unbind_contextvars("request_id", "correlation_id")
+
+
+def get_request_id() -> str | None:
+    """Return the request ID bound to the current context, if any."""
+    ctx = structlog.contextvars.get_contextvars()
+    value = ctx.get("request_id") or ctx.get("correlation_id")
+    return str(value) if value else None
 
 
 def configure_logging(log_level: str = "INFO", log_format: str = "json") -> None:
@@ -50,7 +79,7 @@ def configure_logging(log_level: str = "INFO", log_format: str = "json") -> None
             logging.getLevelName(log_level)
         ),
         context_class=dict,
-        logger_factory=structlog.PrintLoggerFactory(),
+        logger_factory=structlog.stdlib.LoggerFactory(),
         cache_logger_on_first_use=True,
     )
 
