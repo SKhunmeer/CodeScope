@@ -97,3 +97,41 @@ async def list_installations_for_org(
     stmt = select(GitHubInstallation).where(GitHubInstallation.organization_id == organization_id)
     res = await session.execute(stmt)
     return list(res.scalars().all())
+
+
+async def get_installation_by_github_id(
+    session: AsyncSession,
+    *,
+    github_installation_id: int,
+) -> GitHubInstallation | None:
+    """Global lookup by GitHub installation ID (unique). Caller must still
+    enforce tenant ownership before acting on the row."""
+    stmt = select(GitHubInstallation).where(GitHubInstallation.github_installation_id == github_installation_id)
+    res = await session.execute(stmt)
+    return res.scalar_one_or_none()
+
+
+async def get_repository_by_github_id(
+    session: AsyncSession,
+    *,
+    github_repository_id: int,
+) -> Repository | None:
+    """Global lookup by GitHub repository ID (unique). Caller must still
+    enforce tenant + installation ownership before acting on the row."""
+    stmt = select(Repository).where(Repository.github_repository_id == github_repository_id)
+    res = await session.execute(stmt)
+    return res.scalar_one_or_none()
+
+
+async def list_repositories_for_installation(
+    session: AsyncSession,
+    *,
+    organization_id: uuid.UUID,
+    installation_row_id: uuid.UUID,
+) -> list[Repository]:
+    stmt = select(Repository).where(
+        Repository.organization_id == organization_id,
+        Repository.github_installation_id == installation_row_id,
+    )
+    res = await session.execute(stmt)
+    return list(res.scalars().all())

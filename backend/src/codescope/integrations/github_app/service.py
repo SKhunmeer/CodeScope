@@ -92,6 +92,12 @@ class GitHubAppTokenService:
 
         return await self._cache.get_or_refresh(installation_id, refresher)
 
+    async def invalidate_installation_token(self, installation_id: int) -> None:
+        """Drop any cached token for an installation (suspend/delete hook)."""
+        if installation_id <= 0:
+            raise GitHubAppConfigError("installation_id must be a positive integer")
+        await self._cache.invalidate(installation_id)
+
 
 @lru_cache(maxsize=1)
 def get_github_app_token_service() -> GitHubAppTokenService:

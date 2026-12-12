@@ -22,6 +22,10 @@ class GitHubInstallationNotFoundError(GitHubAppError):
 class GitHubRateLimitError(GitHubAppError):
     """Rate limited by GitHub (429 or 403 rate limit); may be retryable with guidance."""
 
+    def __init__(self, message: str = "GitHub API rate limit exceeded", *, retry_after_seconds: float | None = None) -> None:
+        super().__init__(message)
+        self.retry_after_seconds = retry_after_seconds
+
 
 class GitHubTransientError(GitHubAppError):
     """Transient/network/server error that may be retried with bounds."""
