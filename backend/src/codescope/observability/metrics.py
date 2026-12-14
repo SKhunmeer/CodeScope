@@ -39,11 +39,18 @@ _http_requests_total: Counter | None = None
 _http_duration: Histogram | None = None
 _database_up: Gauge | None = None
 _redis_up: Gauge | None = None
+_github_review_publications_total: Counter | None = None
+
+
+def record_github_review_publication(outcome: str) -> None:
+    if _github_review_publications_total is None:
+        return
+    _github_review_publications_total.labels(outcome=outcome).inc()
 
 
 def init_metrics() -> CollectorRegistry:
     """Create (once) and return the shared registry + metric objects."""
-    global _http_requests_total, _http_duration, _database_up, _redis_up  # noqa: PLW0603
+    global _http_requests_total, _http_duration, _database_up, _redis_up, _github_review_publications_total  # noqa: PLW0603
 
     if _http_requests_total is None:
         _http_requests_total = Counter(
@@ -67,6 +74,12 @@ def init_metrics() -> CollectorRegistry:
         _redis_up = Gauge(
             "codescope_redis_up",
             "Redis connectivity: 1 reachable, 0 unreachable",
+            registry=REGISTRY,
+        )
+        _github_review_publications_total = Counter(
+            "codescope_github_review_publications_total",
+            "GitHub review publishing outcomes by bounded outcome label",
+            labelnames=["outcome"],
             registry=REGISTRY,
         )
         logger.info("metrics.initialised")

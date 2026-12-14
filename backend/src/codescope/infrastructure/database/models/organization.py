@@ -16,6 +16,7 @@ if TYPE_CHECKING:
     from codescope.infrastructure.database.models.pull_request import PullRequest
     from codescope.infrastructure.database.models.pull_request_file import PullRequestFile
     from codescope.infrastructure.database.models.pull_request_review import PullRequestReview, ReviewFinding
+    from codescope.infrastructure.database.models.pull_request_review_publication import PullRequestReviewPublication
     from codescope.infrastructure.database.models.repository import Repository
 
 
@@ -58,4 +59,8 @@ class Organization(Base, UUIDPrimaryKeyMixin, TimestampMixin):
         back_populates="organization",
         cascade="all, delete-orphan",
         foreign_keys="ReviewFinding.organization_id",
+    )
+    review_publications: Mapped[list["PullRequestReviewPublication"]] = relationship(
+        cascade="all, delete-orphan",
+        foreign_keys="PullRequestReviewPublication.organization_id",
     )

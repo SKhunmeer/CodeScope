@@ -112,9 +112,11 @@ class WebhookWorker:
         worker_id: str | None = None,
         clock: Callable[[], datetime] | None = None,
         sleep: Callable[[float], Awaitable[None]] | None = None,
+        publishing_service: Any | None = None,
     ) -> None:
         self._factory = session_factory
         self._dispatcher = dispatcher
+        self._publishing_service = publishing_service
         self._config = config or WorkerConfig()
         self._worker_id = worker_id or (
             f"{socket.gethostname()}-{os.getpid()}-{uuid.uuid4().hex[:8]}"
@@ -289,23 +291,32 @@ class WebhookWorker:
                 max_attempts=self._config.max_attempts,
             )
             if not rows:
-                return 0
-            claimed = [
-                store.ClaimedReceipt(
-                    id=r.id,
-                    github_delivery_id=r.github_delivery_id,
-                    event_type=r.event_type,
-                    payload=dict(r.payload or {}),
-                    github_installation_id=r.github_installation_id,
-                    attempt_count=r.attempt_count,
-                    max_attempts=r.max_attempts,
-                )
-                for r in rows
-            ]
-            # Commit the claim BEFORE processing: no lock during GitHub calls.
-            await claim_session.commit()
+                claimed = []
+            else:
+                claimed = [
+                    store.ClaimedReceipt(
+                        id=r.id,
+                        github_delivery_id=r.github_delivery_id,
+                        event_type=r.event_type,
+                        payload=dict(r.payload or {}),
+                        github_installation_id=r.github_installation_id,
+                        attempt_count=r.attempt_count,
+                        max_attempts=r.max_attempts,
+                    )
+                    for r in rows
+                ]
+                # Commit the claim BEFORE processing: no lock during GitHub calls.
+                await claim_session.commit()
 
-        await asyncio.gather(*(self._process_one(c) for c in claimed))
+        if claimed:
+            await asyncio.gather(*(self._process_one(c) for c in claimed))
+        if self._publishing_service is not None:
+            try:
+                await self._publishing_service.run_once(
+                    worker_id=self._worker_id, limit=self._config.batch_size
+                )
+            except Exception as exc:  # noqa: BLE001
+                logger.error("github.review_publish_phase_failed", error_type=type(exc).__name__)
         return len(claimed)
 
     async def run_forever(self) -> None:

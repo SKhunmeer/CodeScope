@@ -58,8 +58,26 @@ def build_worker(settings: Settings) -> WebhookWorker:
                 "ai.review_disabled_provider_unavailable",
                 error_type=type(exc).__name__,
             )
-    dispatcher = WebhookDispatcher(token_service, pr_review_service=review_service)
-    return WebhookWorker(engine_mod._session_factory, dispatcher, WorkerConfig.from_settings(settings))  # noqa: SLF001
+    publishing_service = None
+    if settings.github_review_publishing_enabled:
+        try:
+            from codescope.services.github_review_publishing import PullRequestReviewPublishingService
+
+            cfg = WorkerConfig.from_settings(settings)
+            publishing_service = PullRequestReviewPublishingService(
+                token_service,
+                engine_mod._session_factory,  # noqa: SLF001
+                max_comments_per_review=settings.github_review_max_comments_per_review,
+                max_summary_chars=settings.github_review_max_summary_chars,
+                max_attempts=cfg.max_attempts,
+                initial_retry_delay_seconds=cfg.initial_retry_delay_seconds,
+                max_retry_delay_seconds=cfg.max_retry_delay_seconds,
+                lease_seconds=cfg.stale_timeout_seconds,
+            )
+        except Exception as exc:  # noqa: BLE001 - fail-open to no publishing
+            logger.warning("github.review_publishing_disabled", error_type=type(exc).__name__)
+    dispatcher = WebhookDispatcher(token_service, pr_review_service=review_service, publishing_enabled=settings.github_review_publishing_enabled, publishing_max_attempts=settings.webhook_worker_max_attempts)
+    return WebhookWorker(engine_mod._session_factory, dispatcher, WorkerConfig.from_settings(settings), publishing_service=publishing_service)  # noqa: SLF001
 
 
 async def _run(settings: Settings, *, once: bool) -> None:

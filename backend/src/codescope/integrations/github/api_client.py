@@ -39,6 +39,7 @@ from codescope.integrations.github_app.errors import (
     GitHubInstallationNotFoundError,
     GitHubRateLimitError,
     GitHubTransientError,
+    GitHubValidationError,
 )
 from codescope.observability.logging import get_logger
 
@@ -111,6 +112,30 @@ class GitHubPullRequestFilesResult:
     expected_total: int | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class GitHubReviewCommentData:
+    path: str = ""
+    line: int | None = None
+    side: str = ""
+    body: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class GitHubReviewData:
+    github_review_id: int
+    html_url: str | None = None
+    body: str = ""
+    commit_id: str | None = None
+    state: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class GitHubReviewCommentItem:
+    github_comment_id: int
+    path: str = ""
+    body: str = ""
+    pull_request_review_id: int | None = None
+
 # GitHub caps the PR files endpoint at 3000 files total.
 MAX_PR_FILES = 3000
 # Bounded page budget; at 100 per page this allows 300k files of paging
@@ -141,6 +166,8 @@ def _raise_for_status(resp: httpx.Response, *, not_found_message: str) -> None:
         raise GitHubInstallationNotFoundError(not_found_message)
     if status == 429:
         raise GitHubRateLimitError(retry_after_seconds=_parse_retry_after(resp.headers))
+    if status == 422:
+        raise GitHubValidationError("GitHub API validation failed (422)")
     # 5xx and any other unexpected status: treat as transient. The retry
     # loop in _get_json decides whether to retry based on the exception type.
     raise GitHubTransientError(f"GitHub API error ({status})")
@@ -354,6 +381,112 @@ class GitHubInstallationClient:
             collected = collected[:MAX_PR_FILES]
             truncated = True
         return GitHubPullRequestFilesResult(files=collected, truncated=truncated, expected_total=expected_total)
+
+    async def _post_json_once(self, path: str, payload: dict[str, Any]) -> tuple[Any, httpx.Headers]:
+        client = self._http_client()
+        try:
+            resp = await client.post(path, json=payload)
+        except httpx.TimeoutException as exc:
+            raise GitHubTransientError("GitHub API request timed out") from exc
+        except httpx.RequestError as exc:
+            raise GitHubTransientError("GitHub API network/request error") from exc
+        _raise_for_status(resp, not_found_message="GitHub resource not found")
+        try:
+            return resp.json(), resp.headers
+        except Exception as exc:  # noqa: BLE001
+            raise GitHubTransientError("Invalid JSON response from GitHub API") from exc
+
+    async def _list_paginated(self, path: str, *, per_page: int = 100, max_pages: int = 30) -> list[Any]:
+        collected: list[Any] = []
+        page = 1
+        while page <= max_pages:
+            data, headers = await self._get_json(path, params={"per_page": per_page, "page": page})
+            if not isinstance(data, list):
+                raise GitHubTransientError("GitHub list response malformed")
+            collected.extend(data)
+            if len(data) < per_page:
+                break
+            link = headers.get("link", "")
+            if link and 'rel="next"' not in link:
+                break
+            page += 1
+        return collected
+
+    async def create_pull_request_review(
+        self,
+        full_name: str,
+        number: int,
+        *,
+        commit_id: str,
+        body: str,
+        event: str = "COMMENT",
+        comments: list[GitHubReviewCommentData] | None = None,
+    ) -> GitHubReviewData:
+        """Create one PR review. No blind retry: the caller reconciles
+        on transient/timeout because GitHub has no idempotency key."""
+        if number <= 0:
+            raise GitHubAppConfigError("pull request number must be positive")
+        owner_repo = self._validate_full_name(full_name)
+        payload: dict[str, Any] = {
+            "commit_id": commit_id,
+            "body": body,
+            "event": event,
+        }
+        if comments:
+            payload["comments"] = [
+                {"path": c.path, "line": c.line, "side": c.side, "body": c.body}
+                for c in comments
+            ]
+        data, _ = await self._post_json_once(
+            f"/repos/{owner_repo}/pulls/{number}/reviews", payload
+        )
+        if not isinstance(data, dict):
+            raise GitHubTransientError("GitHub review response malformed")
+        return self._parse_review(data)
+
+    async def list_pull_request_reviews(self, full_name: str, number: int) -> list[GitHubReviewData]:
+        if number <= 0:
+            raise GitHubAppConfigError("pull request number must be positive")
+        owner_repo = self._validate_full_name(full_name)
+        items = await self._list_paginated(f"/repos/{owner_repo}/pulls/{number}/reviews")
+        return [self._parse_review(i) for i in items]
+
+    async def list_pull_request_comments(self, full_name: str, number: int) -> list[GitHubReviewCommentItem]:
+        if number <= 0:
+            raise GitHubAppConfigError("pull request number must be positive")
+        owner_repo = self._validate_full_name(full_name)
+        items = await self._list_paginated(f"/repos/{owner_repo}/pulls/{number}/comments")
+        out: list[GitHubReviewCommentItem] = []
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            cid = item.get("id")
+            if not isinstance(cid, int):
+                continue
+            out.append(
+                GitHubReviewCommentItem(
+                    github_comment_id=cid,
+                    path=item.get("path") if isinstance(item.get("path"), str) else "",
+                    body=item.get("body") if isinstance(item.get("body"), str) else "",
+                    pull_request_review_id=item.get("pull_request_review_id") if isinstance(item.get("pull_request_review_id"), int) else None,
+                )
+            )
+        return out
+
+    @staticmethod
+    def _parse_review(data: Any) -> GitHubReviewData:
+        if not isinstance(data, dict):
+            raise GitHubTransientError("GitHub review response malformed")
+        rid = data.get("id")
+        if not isinstance(rid, int) or rid <= 0:
+            raise GitHubTransientError("GitHub review response missing id")
+        return GitHubReviewData(
+            github_review_id=rid,
+            html_url=data.get("html_url") if isinstance(data.get("html_url"), str) else None,
+            body=data.get("body") if isinstance(data.get("body"), str) else "",
+            commit_id=data.get("commit_id") if isinstance(data.get("commit_id"), str) else None,
+            state=data.get("state") if isinstance(data.get("state"), str) else "",
+        )
 
     @staticmethod
     def _validate_full_name(full_name: str) -> str:

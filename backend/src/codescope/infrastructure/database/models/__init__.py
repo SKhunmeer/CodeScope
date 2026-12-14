@@ -8,6 +8,7 @@ from codescope.infrastructure.database.models.organization_membership import Org
 from codescope.infrastructure.database.models.pull_request import PullRequest
 from codescope.infrastructure.database.models.pull_request_file import PullRequestFile
 from codescope.infrastructure.database.models.pull_request_review import PullRequestReview, ReviewFinding
+from codescope.infrastructure.database.models.pull_request_review_publication import PullRequestReviewPublication
 from codescope.infrastructure.database.models.repository import Repository
 from codescope.infrastructure.database.models.user import User
 
@@ -23,4 +24,5 @@ __all__ = [
     "PullRequestFile",
     "PullRequestReview",
     "ReviewFinding",
+    "PullRequestReviewPublication",
 ]

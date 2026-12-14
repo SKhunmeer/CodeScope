@@ -45,6 +45,9 @@ from codescope.infrastructure.database.models.base import Base, TimestampMixin, 
 if TYPE_CHECKING:
     from codescope.infrastructure.database.models.organization import Organization
     from codescope.infrastructure.database.models.pull_request import PullRequest
+    from codescope.infrastructure.database.models.pull_request_review_publication import (
+        PullRequestReviewPublication,
+    )
 
 REVIEW_COMPLETED = "completed"
 REVIEW_FAILED = "failed"
@@ -79,6 +82,23 @@ CATEGORIES = (
 )
 
 FINDING_STATUSES = ("open", "acknowledged", "resolved", "dismissed")
+
+# Inline publishing state per finding (Task 5). `pending` before any
+# publication attempt; `published_inline` only after GitHub accepted
+# the comment; `summary_only` when the finding fell back to the review
+# summary; `not_attempted` when a superseded/failed publication never
+# evaluated the finding.
+INLINE_PENDING = "pending"
+INLINE_PUBLISHED = "published_inline"
+INLINE_SUMMARY_ONLY = "summary_only"
+INLINE_NOT_ATTEMPTED = "not_attempted"
+
+ALL_INLINE_STATUSES = (
+    INLINE_PENDING,
+    INLINE_PUBLISHED,
+    INLINE_SUMMARY_ONLY,
+    INLINE_NOT_ATTEMPTED,
+)
 
 
 class PullRequestReview(Base, UUIDPrimaryKeyMixin, TimestampMixin):
@@ -173,6 +193,12 @@ class PullRequestReview(Base, UUIDPrimaryKeyMixin, TimestampMixin):
         cascade="all, delete-orphan",
         foreign_keys="ReviewFinding.review_id",
     )
+    publication: Mapped["PullRequestReviewPublication | None"] = relationship(
+        back_populates="review",
+        cascade="all, delete-orphan",
+        uselist=False,
+        foreign_keys="PullRequestReviewPublication.review_id",
+    )
 
 
 class ReviewFinding(Base, UUIDPrimaryKeyMixin, TimestampMixin):
@@ -213,6 +239,10 @@ class ReviewFinding(Base, UUIDPrimaryKeyMixin, TimestampMixin):
             "line_start IS NULL OR line_end IS NULL OR line_end >= line_start",
             name="ck_review_finding_line_range",
         ),
+        CheckConstraint(
+            "inline_status IN ('pending','published_inline','summary_only','not_attempted')",
+            name="ck_review_finding_inline_status",
+        ),
         Index("ix_review_findings_review", "review_id", "severity"),
         Index("ix_review_findings_org_status", "organization_id", "finding_status"),
         Index("ix_review_findings_pr_commit", "pull_request_id", "reviewed_commit_sha"),
@@ -251,6 +281,13 @@ class ReviewFinding(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     finding_status: Mapped[str] = mapped_column(
         String(50), nullable=False, default=FINDING_OPEN, server_default=FINDING_OPEN
     )
+    # Task 5 inline publishing outcome. `inline_reason` holds a fixed
+    # machine code for the summary-only fallback (never GitHub bodies).
+    inline_status: Mapped[str] = mapped_column(
+        String(50), nullable=False, default=INLINE_PENDING, server_default=INLINE_PENDING
+    )
+    inline_reason: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    github_comment_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
 
     review: Mapped["PullRequestReview"] = relationship(
         back_populates="findings",

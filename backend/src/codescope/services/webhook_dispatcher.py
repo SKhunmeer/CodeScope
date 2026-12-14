@@ -100,6 +100,8 @@ class WebhookDispatcher:
         pr_service: PullRequestWebhookService | None = None,
         pr_files_service: PullRequestFilesSyncService | None = None,
         pr_review_service: PullRequestReviewService | None = None,
+        publishing_enabled: bool = False,
+        publishing_max_attempts: int = 5,
         client_factory: Callable[[str], Any] | None = None,
     ) -> None:
         self._lifecycle = lifecycle_service or GitHubInstallationService(
@@ -113,6 +115,8 @@ class WebhookDispatcher:
             token_service, client_factory=client_factory
         )
         self._pr_reviews = pr_review_service  # None = AI review disabled
+        self._publishing_enabled = publishing_enabled
+        self._publishing_max_attempts = publishing_max_attempts
 
     # -- payload helpers ------------------------------------------------- #
 
@@ -245,11 +249,38 @@ class WebhookDispatcher:
         # raises the typed transient/permanent errors and the worker
         # retry machinery handles it; no half-saved findings survive.
         if action in INGEST_ACTIONS and self._pr_reviews is not None:
-            await self._pr_reviews.review_pull_request(
+            outcome_review = await self._pr_reviews.review_pull_request(
                 session,
                 pull_request=pull_request,
                 organization_id=pull_request.organization_id,
             )
+            if self._publishing_enabled and outcome_review.review.review_status == "completed":
+                from codescope.services.github_review_publishing import ensure_publication
+
+                await ensure_publication(
+                    session, review=outcome_review.review, max_attempts=self._publishing_max_attempts
+                )
+        elif action in INGEST_ACTIONS and self._publishing_enabled:
+            # Reviews disabled but publishing enabled: create intent from
+            # an existing completed review for this head if present.
+            from sqlalchemy import select as _select
+
+            from codescope.infrastructure.database.models import PullRequestReview
+            from codescope.services.github_review_publishing import ensure_publication
+
+            existing_review = (
+                await session.execute(
+                    _select(PullRequestReview).where(
+                        PullRequestReview.pull_request_id == pull_request.id,
+                        PullRequestReview.reviewed_commit_sha == pull_request.head_sha,
+                        PullRequestReview.review_status == "completed",
+                    )
+                )
+            ).scalar_one_or_none()
+            if existing_review is not None:
+                await ensure_publication(
+                    session, review=existing_review, max_attempts=self._publishing_max_attempts
+                )
         return DispatchOutcome(COMPLETED, f"pull_request_{action or 'none'}")
 
     # -- entry point ------------------------------------------------------- #

@@ -225,6 +225,24 @@ class Settings(BaseSettings):
         ge=500,
         description="Per-file patch character cap inside one review request.",
     )
+    # GitHub review publishing (Task 5). Disabled by default: DB rows
+    # are the intent, publishing runs only in the webhook worker.
+    github_review_publishing_enabled: bool = Field(
+        default=False,
+        description="Enable publishing persisted AI reviews to GitHub. Default off.",
+    )
+    github_review_max_comments_per_review: int = Field(
+        default=100,
+        ge=1,
+        le=3000,
+        description="Max inline comments in one GitHub review; excess findings fall back to the summary.",
+    )
+    github_review_max_summary_chars: int = Field(
+        default=60000,
+        ge=1000,
+        le=65000,
+        description="Max summary body characters (GitHub limit is 65536).",
+    )
 
     # ------------------------------------------------------------------ #
     # Observability — OpenTelemetry

@@ -1,4 +1,40 @@
-# GitHub webhooks: receipt, storage, and processing (Tasks 3.3 + 3.4)
+# GitHub webhooks: receipt, storage, and processing (Tasks 3.3 + 3.4 + 5)
+
+## GitHub review publishing (Task 5)
+
+Publishing is off by default (`GITHUB_REVIEW_PUBLISHING_ENABLED=false`).
+It needs **pull_requests: write** permission on the GitHub App installation.
+
+Flow:
+
+1. The dispatcher, in the receipt transaction, creates a `pending`
+   publication row for each completed AI review (intent only, no network).
+2. The existing webhook worker claims rows in a short transaction
+   (`FOR UPDATE SKIP LOCKED` on PostgreSQL, with a lease), commits, then
+   loads the review and calls GitHub with no transaction open.
+3. Before posting, the service checks the live PR head. A stale, closed,
+   or superseded review is never posted.
+4. One GitHub review is created per AI review with `event=COMMENT`
+   (never approve or request changes from AI severity).
+5. Findings map to inline comments only when their line exists in the
+   stored diff. Otherwise they appear in the summary with a reason.
+6. If a POST outcome is uncertain (timeout/transient), the row becomes
+   `reconciling`. The next attempt searches GitHub reviews for the
+   review marker before posting again. There is no blind re-POST.
+
+Statuses: `pending`, `publishing`, `reconciling`, `partially_published`,
+`published`, `retry`, `failed`, `superseded`.
+
+Delivery is at-least-once with reconciliation, not exactly-once. GitHub
+has no idempotency key for review creation, so a narrow race can still
+create a duplicate if two markers are created at once. Logs and metrics
+use fixed reason codes only; tokens and GitHub response bodies are never
+stored.
+
+Settings: `GITHUB_REVIEW_PUBLISHING_ENABLED`,
+`GITHUB_REVIEW_MAX_COMMENTS_PER_REVIEW` (default 100),
+`GITHUB_REVIEW_MAX_SUMMARY_CHARS` (default 60000, GitHub limit 65536).
+Retries reuse the webhook worker limits.
 
 This document describes the full webhook flow: CodeScope receives a
 GitHub webhook, proves it really came from GitHub, stores it durably
@@ -237,6 +273,10 @@ batch finishes; engines and pools then close.
 | Pull request model | `backend/src/codescope/infrastructure/database/models/pull_request.py` |
 | Worker loop | `backend/src/codescope/services/webhook_worker.py` |
 | Worker entry point | `backend/src/codescope/webhook_worker.py` (`codescope-webhook-worker`) |
+| Migration | `backend/migrations/versions/a1b2c3d4e5f6_review_publications.py` |
+| Publishing service | `backend/src/codescope/services/github_review_publishing.py` |
+| Diff mapping | `backend/src/codescope/services/github_review_diff.py` |
+| Summary builder | `backend/src/codescope/services/github_review_summary.py` |
 | Lifecycle migration | `backend/migrations/versions/a720e96e8053_webhook_receipt_processing_lifecycle.py` |
 
 ## Tests
@@ -292,6 +332,14 @@ batch finishes; engines and pools then close.
   orchestration on SQLite with a fake provider: persistence,
   duplicate prevention, SHA versioning, tenant mismatch, provider
   failure mapping, invalid JSON, prompt-injection containment.
+- `backend/tests/unit/test_github_review_publishing.py` — Task 5 diff
+  mapping, summary escaping, publishing service with fake GitHub
+  client (happy path, stale/closed, 422 summary-only retry,
+  transient reconciliation without re-POST, rate limit, auth,
+  attempt exhaustion, lease reclaim).
+- `backend/tests/integration/test_github_review_publishing.py` — real
+  PostgreSQL only: concurrent SKIP LOCKED claims, lease reclaim,
+  tenant composite FK rejection.
 - `backend/tests/integration/test_pull_request_reviews.py` — real
   PostgreSQL only: review and finding persistence, unique
   (PR, SHA, prompt version), severity check constraint, tenant
@@ -305,8 +353,8 @@ batch finishes; engines and pools then close.
   the dispatcher without changing persistence, claiming, or retry
   behavior.
 - AI reviews run only when `AI_REVIEW_ENABLED=true` and a provider
-  is configured (`AI_PROVIDER` + `AI_MODEL` + `AI_API_KEY`). No
-  GitHub review comment is published yet.
+  is configured (`AI_PROVIDER` + `AI_MODEL` + `AI_API_KEY`). GitHub
+  review publishing is off by default (Task 5 section above).
 - No read API for receipts yet (by design: ingestion only), and no
   metrics beyond the existing application metrics and structured logs.
 - There is no lint configuration in this repository (no ruff/flake8
@@ -316,10 +364,9 @@ batch finishes; engines and pools then close.
 
 ## Migration status
 
-`f9015c77d9c3` is the single head (`alembic heads`), on top of
+Single head `a1b2c3d4e5f6` (Task 5) above `f9015c77d9c3`. Verified on
+fresh PostgreSQL `codescope_task5_fresh`: upgrade to head,
+downgrade -1, upgrade again. Prior chain `f9015c77d9c3` on top of
 `83dc7ff2e7d8`, then `0ffbf9ba4f49`, `a720e96e8053` and `ba908f86b954`.
-A live `alembic upgrade head` was run against fresh PostgreSQL
-databases during Task 1, Task 2, Task 3, and Task 4 validation,
-including a fresh-database run of all migrations to `f9015c77d9c3`.
 Run `alembic upgrade head` against your database before relying on
 persistence or worker claiming in production.

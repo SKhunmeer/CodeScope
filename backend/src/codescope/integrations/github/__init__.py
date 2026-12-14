@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
+from codescope.integrations.github_app.errors import GitHubValidationError
+
 from codescope.integrations.github.api_client import (
     GitHubInstallationClient,
     GitHubInstallationDetails,
     GitHubRepositoryData,
+    GitHubReviewData,
+    GitHubReviewCommentData,
+    GitHubReviewCommentItem,
 )
 from codescope.integrations.github.webhook_signature import (
     WebhookConfigError,

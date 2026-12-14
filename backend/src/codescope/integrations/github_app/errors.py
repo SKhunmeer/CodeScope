@@ -29,3 +29,7 @@ class GitHubRateLimitError(GitHubAppError):
 
 class GitHubTransientError(GitHubAppError):
     """Transient/network/server error that may be retried with bounds."""
+
+
+class GitHubValidationError(GitHubAppError):
+    """GitHub rejected the payload as invalid (422). Not safely retryable as-is."""
