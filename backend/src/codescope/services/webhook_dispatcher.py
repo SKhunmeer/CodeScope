@@ -65,6 +65,7 @@ from codescope.services.github_sync_errors import (
 )
 from codescope.services.github_webhook_ingestion import extract_github_installation_id
 from codescope.services.pull_request_files import INGEST_ACTIONS, PullRequestFilesSyncService
+from codescope.services.pull_request_reviews import PullRequestReviewService
 from codescope.services.pull_request_webhooks import PullRequestWebhookService
 from codescope.services.webhook_processing_errors import (
     PermanentProcessingError,
@@ -98,6 +99,7 @@ class WebhookDispatcher:
         sync_service: RepositorySyncService | None = None,
         pr_service: PullRequestWebhookService | None = None,
         pr_files_service: PullRequestFilesSyncService | None = None,
+        pr_review_service: PullRequestReviewService | None = None,
         client_factory: Callable[[str], Any] | None = None,
     ) -> None:
         self._lifecycle = lifecycle_service or GitHubInstallationService(
@@ -110,6 +112,7 @@ class WebhookDispatcher:
         self._pr_files = pr_files_service or PullRequestFilesSyncService(
             token_service, client_factory=client_factory
         )
+        self._pr_reviews = pr_review_service  # None = AI review disabled
 
     # -- payload helpers ------------------------------------------------- #
 
@@ -234,6 +237,18 @@ class WebhookDispatcher:
                 pull_request=pull_request,
                 github_installation_id=gid,
                 action=action or "",
+            )
+        # Task 4: AI review runs here, inside the worker transaction,
+        # never in the webhook HTTP handler. Disabled unless a review
+        # service was wired in (settings-gated in the worker entry
+        # point). Closed PRs stay metadata-only. A provider failure
+        # raises the typed transient/permanent errors and the worker
+        # retry machinery handles it; no half-saved findings survive.
+        if action in INGEST_ACTIONS and self._pr_reviews is not None:
+            await self._pr_reviews.review_pull_request(
+                session,
+                pull_request=pull_request,
+                organization_id=pull_request.organization_id,
             )
         return DispatchOutcome(COMPLETED, f"pull_request_{action or 'none'}")
 

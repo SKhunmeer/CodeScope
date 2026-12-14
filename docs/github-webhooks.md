@@ -182,6 +182,20 @@ services and resolving the organization only from the trusted
   the worker; a capped listing records `truncated` sync state on the
   PR row instead of silently dropping files. No AI review or GitHub
   comment is published.
+- Task 4 AI review: when enabled (see the AI review settings in
+  `config.py`), the same
+  `opened`/`synchronize`/`reopened` events run an AI review in the
+  same worker transaction after file ingestion, through
+  `PullRequestReviewService` (migration `f9015c77d9c3`). The provider
+  is selected from settings (`AI_PROVIDER`, `AI_MODEL`,
+  `AI_API_KEY`, `AI_TIMEOUT_SECONDS`, `AI_MAX_RETRIES`); reviews run
+  only when `AI_REVIEW_ENABLED=true` and a provider is configured,
+  otherwise they are skipped. One review exists per (PR, reviewed
+  head SHA, prompt version), so a commit is never reviewed twice and
+  a new push is a new review. Results land in `pull_request_reviews`
+  and `review_findings`. Provider transient/rate-limit failures map
+  to the worker's retry machinery; auth/config failures fail the
+  receipt permanently. No GitHub review comment is published.
 - Unknown installation, and every unsupported event/action (for
   example `ping`, `push`), becomes `ignored`
   and is never retried. Future events register one handler each in
@@ -265,6 +279,23 @@ batch finishes; engines and pools then close.
   PostgreSQL only: file persistence, duplicate sync idempotency,
   unique (PR, filename) and status/count check constraints, tenant
   composite foreign key. Skips when no test database is configured.
+- `backend/tests/unit/test_ai_providers.py` — Task 4 provider
+  abstraction: OpenAI-compatible and Anthropic shapes, retry,
+  rate-limit and auth mapping, config fail-closed, JSON parsing.
+  Uses `httpx.MockTransport`; no paid API.
+- `backend/tests/unit/test_ai_validation.py` — Task 4 structured
+  output validation and prompt safety: bad findings dropped,
+  unreviewed-file findings dropped, duplicates collapsed, hostile
+  diff content kept inside the untrusted data block, large-PR caps
+  reported as skipped counts.
+- `backend/tests/unit/test_pull_request_reviews.py` — Task 4 review
+  orchestration on SQLite with a fake provider: persistence,
+  duplicate prevention, SHA versioning, tenant mismatch, provider
+  failure mapping, invalid JSON, prompt-injection containment.
+- `backend/tests/integration/test_pull_request_reviews.py` — real
+  PostgreSQL only: review and finding persistence, unique
+  (PR, SHA, prompt version), severity check constraint, tenant
+  composite foreign keys. Uses a fake provider; no paid API.
 
 ## Known limits
 
@@ -273,8 +304,9 @@ batch finishes; engines and pools then close.
   else is stored and then marked `ignored`; future handlers plug into
   the dispatcher without changing persistence, claiming, or retry
   behavior.
-- Pull request diffs are not fetched and no AI review or GitHub
-  comment is published yet (later tasks).
+- AI reviews run only when `AI_REVIEW_ENABLED=true` and a provider
+  is configured (`AI_PROVIDER` + `AI_MODEL` + `AI_API_KEY`). No
+  GitHub review comment is published yet.
 - No read API for receipts yet (by design: ingestion only), and no
   metrics beyond the existing application metrics and structured logs.
 - There is no lint configuration in this repository (no ruff/flake8
@@ -284,10 +316,10 @@ batch finishes; engines and pools then close.
 
 ## Migration status
 
-`83dc7ff2e7d8` is the single head (`alembic heads`), on top of
-`0ffbf9ba4f49`, then `a720e96e8053` and `ba908f86b954`. A live
-`alembic upgrade head` was run against fresh PostgreSQL databases
-during Task 1, Task 2, and Task 3 validation, including a
-fresh-database run of all migrations to `83dc7ff2e7d8`. Run
-`alembic upgrade head` against your database before relying on
+`f9015c77d9c3` is the single head (`alembic heads`), on top of
+`83dc7ff2e7d8`, then `0ffbf9ba4f49`, `a720e96e8053` and `ba908f86b954`.
+A live `alembic upgrade head` was run against fresh PostgreSQL
+databases during Task 1, Task 2, Task 3, and Task 4 validation,
+including a fresh-database run of all migrations to `f9015c77d9c3`.
+Run `alembic upgrade head` against your database before relying on
 persistence or worker claiming in production.

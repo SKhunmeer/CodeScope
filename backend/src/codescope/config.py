@@ -175,6 +175,56 @@ class Settings(BaseSettings):
         gt=0,
         description="Worker lease length. Processing rows past lease expiry are claimable again.",
     )
+    # AI review engine (Task 4). Disabled by default: no provider is
+    # configured and no review runs. All values have safe defaults.
+    ai_review_enabled: bool = Field(
+        default=False,
+        description="Enable AI review on pull_request opened/synchronize/reopened events. Default off.",
+    )
+    ai_provider: str = Field(
+        default="none",
+        description="AI provider name: 'none' (default), 'openai', or 'anthropic'.",
+    )
+    ai_model: str = Field(
+        default="",
+        description="Model name for the configured provider. Empty uses the provider default hint.",
+    )
+    ai_api_key: str | None = Field(
+        default=None,
+        description="API key for the AI provider, from the environment only. Never log or expose this value.",
+    )
+    ai_api_base_url: str | None = Field(
+        default=None,
+        description="Optional base URL override for the AI provider endpoint (tests/enterprise mocks).",
+    )
+    ai_timeout_seconds: float = Field(
+        default=60.0,
+        ge=1.0,
+        le=600.0,
+        description="Per-request AI provider timeout in seconds.",
+    )
+    ai_max_retries: int = Field(
+        default=2,
+        ge=0,
+        le=10,
+        description="Bounded retries inside the provider client for transient failures.",
+    )
+    ai_max_diff_chars: int = Field(
+        default=120000,
+        ge=1000,
+        description="Total diff characters budget per review request. Files past the budget are reported skipped.",
+    )
+    ai_max_files_per_review: int = Field(
+        default=50,
+        ge=1,
+        le=500,
+        description="Maximum changed files sent to the provider per review. Rest are reported skipped.",
+    )
+    ai_max_patch_chars_per_file: int = Field(
+        default=20000,
+        ge=500,
+        description="Per-file patch character cap inside one review request.",
+    )
 
     # ------------------------------------------------------------------ #
     # Observability — OpenTelemetry
@@ -312,10 +362,11 @@ class Settings(BaseSettings):
         # Secret-safe: DSNs and GitHub secrets never printed.
         gh = "set" if self.github_app_id and self.github_app_private_key else "not_set"
         webhook = "set" if self.github_webhook_secret else "not_set"
+        ai = "set" if self.ai_api_key else "not_set"
         return (
             f"Settings(app={self.app_name!r}, env={self.environment!r}, "
             f"database={self.database_url_redacted!r}, redis={self.redis_url_redacted!r}, "
-            f"github={gh}, webhook={webhook}, otel_enabled={self.otel_enabled}, metrics_enabled={self.metrics_enabled})"
+            f"github={gh}, webhook={webhook}, ai={ai}, ai_enabled={self.ai_review_enabled}, otel_enabled={self.otel_enabled}, metrics_enabled={self.metrics_enabled})"
         )
 
 

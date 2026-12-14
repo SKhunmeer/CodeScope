@@ -45,6 +45,7 @@ from codescope.infrastructure.database.models.base import Base, TimestampMixin, 
 if TYPE_CHECKING:
     from codescope.infrastructure.database.models.organization import Organization
     from codescope.infrastructure.database.models.pull_request_file import PullRequestFile
+    from codescope.infrastructure.database.models.pull_request_review import PullRequestReview
     from codescope.infrastructure.database.models.repository import Repository
 
 STATE_OPEN = "open"
@@ -170,4 +171,9 @@ class PullRequest(Base, UUIDPrimaryKeyMixin, TimestampMixin):
         back_populates="pull_request",
         cascade="all, delete-orphan",
         foreign_keys="PullRequestFile.pull_request_id",
+    )
+    reviews: Mapped[list["PullRequestReview"]] = relationship(
+        back_populates="pull_request",
+        cascade="all, delete-orphan",
+        foreign_keys="PullRequestReview.pull_request_id",
     )

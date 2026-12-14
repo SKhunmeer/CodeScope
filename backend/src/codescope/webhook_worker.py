@@ -38,7 +38,27 @@ def build_worker(settings: Settings) -> WebhookWorker:
     from codescope.integrations.github_app import get_github_app_token_service
 
     token_service = get_github_app_token_service()
-    dispatcher = WebhookDispatcher(token_service)
+    # Task 4: AI review is settings-gated. When enabled but the provider
+    # is not configured, reviews are skipped with a warning instead of
+    # failing every webhook receipt.
+    review_service = None
+    if settings.ai_review_enabled:
+        try:
+            from codescope.ai.providers import build_provider
+            from codescope.services.pull_request_reviews import PullRequestReviewService
+
+            review_service = PullRequestReviewService(
+                build_provider(settings),
+                max_files=settings.ai_max_files_per_review,
+                max_diff_chars=settings.ai_max_diff_chars,
+                max_patch_chars_per_file=settings.ai_max_patch_chars_per_file,
+            )
+        except Exception as exc:  # noqa: BLE001 - fail-open to metadata-only
+            logger.warning(
+                "ai.review_disabled_provider_unavailable",
+                error_type=type(exc).__name__,
+            )
+    dispatcher = WebhookDispatcher(token_service, pr_review_service=review_service)
     return WebhookWorker(engine_mod._session_factory, dispatcher, WorkerConfig.from_settings(settings))  # noqa: SLF001
 
 
