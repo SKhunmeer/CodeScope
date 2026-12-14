@@ -447,6 +447,24 @@ class PullRequestReviewPublishingService:
                         await session.commit()
                     record_github_review_publication("reconciled")
                     return await self._final_status(pub_id)
+                # Not found on GitHub. A prior POST may still be in
+                # flight or just accepted but not yet visible. Do not
+                # blindly POST again when the prior outcome is
+                # uncertain (transient/timeout after POST): reschedule
+                # for a later reconciliation pass. This closes the
+                # duplicate window after lease expiry or timeout.
+                # Certain failures (422 validation, 429 rate limit)
+                # mean GitHub created nothing, so a retry POST is safe.
+                # Everything else after attempt 1 (timeout after POST,
+                # crash mid-POST, lease expiry) is uncertain: never
+                # blindly POST again; reschedule reconciliation.
+                if prior_reason not in (
+                    "github_rate_limited",
+                    "github_validation_failed_retry_summary_only",
+                ):
+                    return await self._schedule_retry(
+                        pub_id, worker_id, "reconciling", reconciling=True
+                    )
 
             try:
                 created = await client.create_pull_request_review(

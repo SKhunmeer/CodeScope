@@ -59,6 +59,7 @@ from codescope.infrastructure.database.models.pull_request_review import (
     REVIEW_COMPLETED,
 )
 from codescope.observability.logging import get_logger
+from codescope.observability.metrics import record_ai_review
 from codescope.services.webhook_processing_errors import (
     PermanentProcessingError,
     TransientProcessingError,
@@ -109,6 +110,7 @@ class PullRequestReviewService:
         reviewed_sha = pull_request.head_sha
         existing = await self._find_review(session, pull_request.id, reviewed_sha)
         if existing is not None and existing.review_status == REVIEW_COMPLETED:
+            record_ai_review("already_reviewed")
             return ReviewOutcome(review=existing, already_reviewed=True)
 
         if pull_request.files_sync_state not in REVIEWABLE_SYNC_STATES:
@@ -208,6 +210,7 @@ class PullRequestReviewService:
             )
         await session.flush()
 
+        record_ai_review("completed")
         logger.info(
             "ai.review_completed",
             pull_request_id=str(pull_request.id),

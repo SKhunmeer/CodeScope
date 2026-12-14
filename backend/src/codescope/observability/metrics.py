@@ -40,6 +40,8 @@ _http_duration: Histogram | None = None
 _database_up: Gauge | None = None
 _redis_up: Gauge | None = None
 _github_review_publications_total: Counter | None = None
+_webhook_receipts_total: Counter | None = None
+_ai_reviews_total: Counter | None = None
 
 
 def record_github_review_publication(outcome: str) -> None:
@@ -48,9 +50,21 @@ def record_github_review_publication(outcome: str) -> None:
     _github_review_publications_total.labels(outcome=outcome).inc()
 
 
+def record_webhook_receipt(outcome: str) -> None:
+    if _webhook_receipts_total is None:
+        return
+    _webhook_receipts_total.labels(outcome=outcome).inc()
+
+
+def record_ai_review(outcome: str) -> None:
+    if _ai_reviews_total is None:
+        return
+    _ai_reviews_total.labels(outcome=outcome).inc()
+
+
 def init_metrics() -> CollectorRegistry:
     """Create (once) and return the shared registry + metric objects."""
-    global _http_requests_total, _http_duration, _database_up, _redis_up, _github_review_publications_total  # noqa: PLW0603
+    global _http_requests_total, _http_duration, _database_up, _redis_up, _github_review_publications_total, _webhook_receipts_total, _ai_reviews_total  # noqa: PLW0603
 
     if _http_requests_total is None:
         _http_requests_total = Counter(
@@ -79,6 +93,18 @@ def init_metrics() -> CollectorRegistry:
         _github_review_publications_total = Counter(
             "codescope_github_review_publications_total",
             "GitHub review publishing outcomes by bounded outcome label",
+            labelnames=["outcome"],
+            registry=REGISTRY,
+        )
+        _webhook_receipts_total = Counter(
+            "codescope_webhook_receipts_total",
+            "Webhook receipt processing outcomes by bounded outcome label",
+            labelnames=["outcome"],
+            registry=REGISTRY,
+        )
+        _ai_reviews_total = Counter(
+            "codescope_ai_reviews_total",
+            "AI review outcomes by bounded outcome label",
             labelnames=["outcome"],
             registry=REGISTRY,
         )

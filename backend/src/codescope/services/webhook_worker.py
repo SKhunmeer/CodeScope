@@ -35,6 +35,7 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from codescope.observability.logging import get_logger
+from codescope.observability.metrics import record_webhook_receipt
 from codescope.services import webhook_receipt_store as store
 from codescope.services.webhook_dispatcher import IGNORED, DispatchOutcome, WebhookDispatcher
 from codescope.services.webhook_processing_errors import (
@@ -206,6 +207,7 @@ class WebhookWorker:
                     outcome = await self._dispatcher.dispatch(session, claimed)
                     await self._apply_outcome(session, claimed, outcome, self._clock())
                     await session.commit()
+                    record_webhook_receipt("completed" if outcome.kind != IGNORED else "ignored")
                     logger.info(
                         "github.webhook_processed",
                         receipt_id=str(claimed.id),
@@ -236,11 +238,13 @@ class WebhookWorker:
                 reason=exc.reason,
             )
             await self._record_failure(claimed, store.sanitize_error(exc), permanent=True)
+            record_webhook_receipt("failed")
         except TransientProcessingError as exc:
             await self._record_failure(
                 claimed, store.sanitize_error(exc), permanent=False,
                 retry_after_seconds=exc.retry_after_seconds,
             )
+            record_webhook_receipt("retry")
         except asyncio.CancelledError:
             raise
         except Exception as exc:  # noqa: BLE001 - isolation: one bad receipt never stops the worker
@@ -251,6 +255,7 @@ class WebhookWorker:
                 error_type=type(exc).__name__,
             )
             await self._record_failure(claimed, store.sanitize_error(exc), permanent=False)
+            record_webhook_receipt("retry")
 
     async def _record_ignored(self, claimed: store.ClaimedReceipt, reason: str) -> None:
         now = self._clock()

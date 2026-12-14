@@ -22,6 +22,7 @@ from codescope.infrastructure.database import engine as engine_mod
 from codescope.infrastructure.database.engine import close_database, init_database
 from codescope.infrastructure.redis import close_redis, init_redis
 from codescope.observability.logging import configure_logging, get_logger
+from codescope.observability.metrics import init_metrics
 from codescope.services.webhook_dispatcher import WebhookDispatcher
 from codescope.services.webhook_worker import WebhookWorker, WorkerConfig
 
@@ -82,6 +83,7 @@ def build_worker(settings: Settings) -> WebhookWorker:
 
 async def _run(settings: Settings, *, once: bool) -> None:
     configure_logging(settings.log_level, settings.log_format)
+    init_metrics()
     init_database(settings)
     init_redis(settings)
     try:
