@@ -11,7 +11,10 @@ services. This module owns no business rules of its own:
   source of truth, exactly like the Task 3.2 sync rules.
 - ``pull_request`` (opened/synchronize/reopened/closed) persists PR
   state through ``PullRequestWebhookService`` under the trusted
-  installation and repository rows.
+  installation and repository rows. Opened, synchronize, and reopened
+  events then ingest the PR files through
+  ``PullRequestFilesSyncService`` in the same transaction (Task 3);
+  closed events stay metadata-only.
 - ``installation.created`` never associates an installation: association
   requires an authorized tenant context (Task 3.2 rule). When a trusted
   row already exists the account fields are refreshed; otherwise the
@@ -61,6 +64,7 @@ from codescope.services.github_sync_errors import (
     RepositoryOwnershipConflictError,
 )
 from codescope.services.github_webhook_ingestion import extract_github_installation_id
+from codescope.services.pull_request_files import INGEST_ACTIONS, PullRequestFilesSyncService
 from codescope.services.pull_request_webhooks import PullRequestWebhookService
 from codescope.services.webhook_processing_errors import (
     PermanentProcessingError,
@@ -93,6 +97,7 @@ class WebhookDispatcher:
         lifecycle_service: GitHubInstallationService | None = None,
         sync_service: RepositorySyncService | None = None,
         pr_service: PullRequestWebhookService | None = None,
+        pr_files_service: PullRequestFilesSyncService | None = None,
         client_factory: Callable[[str], Any] | None = None,
     ) -> None:
         self._lifecycle = lifecycle_service or GitHubInstallationService(
@@ -102,6 +107,9 @@ class WebhookDispatcher:
             token_service, self._lifecycle, client_factory=client_factory
         )
         self._pr = pr_service or PullRequestWebhookService()
+        self._pr_files = pr_files_service or PullRequestFilesSyncService(
+            token_service, client_factory=client_factory
+        )
 
     # -- payload helpers ------------------------------------------------- #
 
@@ -208,13 +216,25 @@ class WebhookDispatcher:
     async def _handle_pull_request(self, session: AsyncSession, receipt: ClaimedReceipt, action: str | None) -> DispatchOutcome:
         # Unsupported actions raise UnsupportedEventError inside the
         # service before any database read, so they are ignored.
-        await self._pr.handle_pull_request_event(
+        gid = self._github_installation_id(receipt)
+        pull_request = await self._pr.handle_pull_request_event(
             session,
             payload=receipt.payload,
             action=action,
-            github_installation_id=self._github_installation_id(receipt),
+            github_installation_id=gid,
             delivery_id=receipt.github_delivery_id,
         )
+        # Task 3: ingest files for opened/synchronize/reopened in the
+        # same transaction. Closed PRs stay metadata-only. A GitHub
+        # failure here rolls back the whole attempt and the worker
+        # retry machinery handles it; no partial file state is kept.
+        if action in INGEST_ACTIONS:
+            await self._pr_files.sync_pull_request_files(
+                session,
+                pull_request=pull_request,
+                github_installation_id=gid,
+                action=action or "",
+            )
         return DispatchOutcome(COMPLETED, f"pull_request_{action or 'none'}")
 
     # -- entry point ------------------------------------------------------- #

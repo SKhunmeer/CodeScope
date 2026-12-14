@@ -171,6 +171,17 @@ services and resolving the organization only from the trusted
   is `ignored` as unsupported. Repeated deliveries and repeated
   `synchronize` events upsert one row per PR. No diff is fetched and
   no review comment is published (later tasks).
+- Task 3 file ingestion: `opened`, `synchronize`, and `reopened`
+  events also fetch PR details and changed files from GitHub in the
+  same worker transaction (migration `83dc7ff2e7d8`) and upsert rows
+  in `pull_request_files`. `closed` stays metadata-only. The fetch
+  uses `GET /repos/{owner}/{repo}/pulls/{number}` and
+  `GET /repos/{owner}/{repo}/pulls/{number}/files` (paginated, capped
+  at GitHub's 3000-file limit) with the existing installation token.
+  A failed pginaation aborts with no file writes and retries through
+  the worker; a capped listing records `truncated` sync state on the
+  PR row instead of silently dropping files. No AI review or GitHub
+  comment is published.
 - Unknown installation, and every unsupported event/action (for
   example `ping`, `push`), becomes `ignored`
   and is never retried. Future events register one handler each in
@@ -207,6 +218,8 @@ batch finishes; engines and pools then close.
 | Receipt store (claim + transitions) | `backend/src/codescope/services/webhook_receipt_store.py` |
 | Dispatcher | `backend/src/codescope/services/webhook_dispatcher.py` |
 | Pull request persistence | `backend/src/codescope/services/pull_request_webhooks.py` |
+| Pull request files sync | `backend/src/codescope/services/pull_request_files.py` |
+| Pull request files model | `backend/src/codescope/infrastructure/database/models/pull_request_file.py` |
 | Pull request model | `backend/src/codescope/infrastructure/database/models/pull_request.py` |
 | Worker loop | `backend/src/codescope/services/webhook_worker.py` |
 | Worker entry point | `backend/src/codescope/webhook_worker.py` (`codescope-webhook-worker`) |
@@ -243,6 +256,15 @@ batch finishes; engines and pools then close.
   PostgreSQL only: JSONB payload, unique constraints, check
   constraints, and the tenant composite foreign key. Skips when no
   test database is configured.
+- `backend/tests/unit/test_pull_request_files.py` — Task 3 client
+  parsing, pagination, large-PR cap, missing patches, rate limit and
+  auth errors, worker ingestion, idempotency, sync state
+  (complete/partial/truncated/pending), retry then success, stale
+  recovery, tenant isolation. Uses mocked GitHub responses.
+- `backend/tests/integration/test_pull_request_files.py` — real
+  PostgreSQL only: file persistence, duplicate sync idempotency,
+  unique (PR, filename) and status/count check constraints, tenant
+  composite foreign key. Skips when no test database is configured.
 
 ## Known limits
 
@@ -262,9 +284,10 @@ batch finishes; engines and pools then close.
 
 ## Migration status
 
-`0ffbf9ba4f49` is the single head (`alembic heads`), on top of
-`a720e96e8053`, then `ba908f86b954`. A live `alembic upgrade head`
-was run against fresh PostgreSQL databases during Task 1 and Task 2
-validation, including a fresh-database run of all migrations to
-`0ffbf9ba4f49`. Run `alembic upgrade head` against your database
-before relying on persistence or worker claiming in production.
+`83dc7ff2e7d8` is the single head (`alembic heads`), on top of
+`0ffbf9ba4f49`, then `a720e96e8053` and `ba908f86b954`. A live
+`alembic upgrade head` was run against fresh PostgreSQL databases
+during Task 1, Task 2, and Task 3 validation, including a
+fresh-database run of all migrations to `83dc7ff2e7d8`. Run
+`alembic upgrade head` against your database before relying on
+persistence or worker claiming in production.

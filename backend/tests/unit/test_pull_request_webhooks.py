@@ -1,12 +1,14 @@
-"""Tests: pull_request webhook handling (Task 2).
+"""Tests: pull_request webhook handling (Tasks 2 and 3).
 
 Runs the existing worker/dispatcher against SQLite through the same
 async session path as the Task 3.4 tests. PostgreSQL-specific behavior
 (JSONB, composite FK enforcement, SKIP LOCKED claiming) is covered in
 tests/integration and is NOT claimed here.
 
-No diff fetching, no AI review, no comment publishing: this task only
-receives, validates, persists, and processes PR events.
+Task 3 adds file ingestion: opened/synchronize/reopened events fetch
+PR details and changed files through the existing token service with a
+fake client factory. No AI review and no comment publishing: this task
+only receives, validates, persists, and processes PR events.
 """
 
 from __future__ import annotations
@@ -24,8 +26,15 @@ from codescope.infrastructure.database.models import (
     GitHubWebhookReceipt,
     Organization,
     PullRequest,
+    PullRequestFile,
     Repository,
 )
+from codescope.integrations.github.api_client import (
+    GitHubPullRequestData,
+    GitHubPullRequestFileData,
+    GitHubPullRequestFilesResult,
+)
+from codescope.integrations.github_app.errors import GitHubTransientError
 from codescope.services.github_installations import ACTIVE
 from codescope.services.pull_request_webhooks import SUPPORTED_ACTIONS, PullRequestWebhookService
 from codescope.services.webhook_dispatcher import WebhookDispatcher
@@ -42,6 +51,53 @@ GID = 555
 RID = 1001
 PR_NODE = "PR_kwDO0001"
 PR_NUMBER = 7
+
+
+class FakePRClient:
+    """Fake GitHub client for PR file ingestion tests.
+
+    Default: details match the webhook payload and two files are
+    returned. Pass `details`/`files_result`/`error` to drive other paths.
+    """
+
+    def __init__(self, *, details=None, files_result=None, error=None):
+        self._details = details or GitHubPullRequestData(
+            github_pr_id=PR_NODE, github_pr_number=PR_NUMBER,
+            title="Add feature", state="open", merged=False, draft=False,
+            head_ref="feature-x", head_sha="abc123",
+            base_ref="main", base_sha="base0001", changed_files=2,
+        )
+        self._files_result = files_result or GitHubPullRequestFilesResult(
+            files=[
+                GitHubPullRequestFileData(
+                    filename="src/app.py", status="modified", additions=10,
+                    deletions=2, changes=12, patch="@@ -1 +1 @@\n-old\n+new",
+                ),
+                GitHubPullRequestFileData(
+                    filename="src/new.py", status="added", additions=5,
+                    deletions=0, changes=5, patch="@@ -0 +1 @@\n+hello",
+                ),
+            ],
+            truncated=False, expected_total=2,
+        )
+        self._error = error
+        self.details_calls = 0
+        self.files_calls = 0
+
+    async def get_pull_request(self, full_name: str, number: int):
+        self.details_calls += 1
+        if self._error is not None:
+            raise self._error
+        return self._details
+
+    async def list_pull_request_files(self, full_name: str, number: int, *, expected_total=None):
+        self.files_calls += 1
+        if self._error is not None:
+            raise self._error
+        return self._files_result
+
+    async def aclose(self) -> None:
+        return None
 
 
 class StubTokenService:
@@ -151,8 +207,12 @@ async def _all_prs(factory):
         return list((await s.execute(select(PullRequest))).scalars().all())
 
 
-def _worker(factory) -> WebhookWorker:
-    dispatcher = WebhookDispatcher(StubTokenService())  # type: ignore[arg-type]
+def _worker(factory, client=None) -> WebhookWorker:
+    pr_client = client or FakePRClient()
+    dispatcher = WebhookDispatcher(
+        StubTokenService(),  # type: ignore[arg-type]
+        client_factory=lambda token: pr_client,
+    )
     return WebhookWorker(factory, dispatcher, WorkerConfig())
 
 
@@ -513,7 +573,10 @@ async def test_pr_failure_retry_then_success(session_factory):
     """
     await _setup(session_factory)
     receipt = await _receipt(session_factory, _pr_payload("opened"))
-    real = WebhookDispatcher(StubTokenService())  # type: ignore[arg-type]
+    real = WebhookDispatcher(
+        StubTokenService(),  # type: ignore[arg-type]
+        client_factory=lambda token: FakePRClient(),
+    )
     calls = {"n": 0}
 
     class FlakyDispatcher:

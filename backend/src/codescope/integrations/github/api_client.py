@@ -8,6 +8,13 @@ number of times with backoff and jitter. Rate-limit responses carry the
 caller decides how long to wait. Permanent failures (401/403, 404) raise
 immediately.
 
+Pull request data (Task 3) uses:
+- `GET /repos/{owner}/{repo}/pulls/{number}` for PR details.
+- `GET /repos/{owner}/{repo}/pulls/{number}/files` for changed files,
+  paginated with `per_page=100`. GitHub caps this endpoint at 3000
+  files; the client stops at that cap and reports `truncated=True`
+  instead of silently dropping data.
+
 HTTP status mapping (shared with the token exchanger's rules):
 - 401/403 -> GitHubAuthError (403 with x-ratelimit-remaining: 0 -> rate limit)
 - 404    -> GitHubInstallationNotFoundError
@@ -56,6 +63,59 @@ class GitHubRepositoryData:
     full_name: str
     default_branch: str
     is_private: bool
+
+
+@dataclass(frozen=True, slots=True)
+class GitHubPullRequestData:
+    """Pull request details as reported by GitHub (never secrets)."""
+
+    github_pr_id: str
+    github_pr_number: int
+    title: str
+    state: str  # "open" or "closed" as reported by the API
+    merged: bool
+    draft: bool
+    head_ref: str
+    head_sha: str
+    base_ref: str
+    base_sha: str | None = None
+    changed_files: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class GitHubPullRequestFileData:
+    """One changed file in a pull request (never secrets)."""
+
+    filename: str
+    status: str  # added | modified | removed | renamed (GitHub may add more)
+    additions: int
+    deletions: int
+    changes: int
+    patch: str | None = None
+    previous_filename: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class GitHubPullRequestFilesResult:
+    """All changed files for one PR, plus whether GitHub was truncated.
+
+    `truncated` is True when the listing hit GitHub's 3000-file cap for
+    the files endpoint (or page budget) before the last page, so the
+    caller can record partial ingestion instead of pretending to be
+    complete. `expected_total` is the `changed_files` count from the PR
+    details when known, for the same reason.
+    """
+
+    files: list[GitHubPullRequestFileData]
+    truncated: bool = False
+    expected_total: int | None = None
+
+
+# GitHub caps the PR files endpoint at 3000 files total.
+MAX_PR_FILES = 3000
+# Bounded page budget; at 100 per page this allows 300k files of paging
+# attempts, but MAX_PR_FILES stops collection far earlier on real data.
+MAX_PR_FILE_PAGES = 30
 
 
 def _parse_retry_after(headers: httpx.Headers) -> float | None:
@@ -233,6 +293,145 @@ class GitHubInstallationClient:
                 break
             page += 1
         return collected
+
+    async def get_pull_request(self, full_name: str, number: int) -> GitHubPullRequestData:
+        """Fetch one pull request by number. Raises on any failure."""
+        if number <= 0:
+            raise GitHubAppConfigError("pull request number must be positive")
+        owner_repo = self._validate_full_name(full_name)
+        data, _ = await self._get_json(f"/repos/{owner_repo}/pulls/{number}")
+        if not isinstance(data, dict):
+            raise GitHubTransientError("GitHub pull request response malformed")
+        return self._parse_pull_request(data)
+
+    async def list_pull_request_files(
+        self,
+        full_name: str,
+        number: int,
+        *,
+        expected_total: int | None = None,
+    ) -> GitHubPullRequestFilesResult:
+        """Fetch every changed file for one PR (all pages, capped).
+
+        Paginates with `per_page=100` until GitHub returns a short page
+        or the 3000-file GitHub cap / page budget is reached. Raises on
+        any page failure: partial results are never returned as if
+        complete. `truncated` records the capped case explicitly.
+        """
+        if number <= 0:
+            raise GitHubAppConfigError("pull request number must be positive")
+        owner_repo = self._validate_full_name(full_name)
+        collected: list[GitHubPullRequestFileData] = []
+        truncated = False
+        page = 1
+        per_page = 100
+        while True:
+            data, headers = await self._get_json(
+                f"/repos/{owner_repo}/pulls/{number}/files",
+                params={"per_page": per_page, "page": page},
+            )
+            if not isinstance(data, list):
+                raise GitHubTransientError("GitHub pull request files response malformed")
+            for item in data:
+                collected.append(self._parse_pull_request_file(item))
+            if len(data) < per_page:
+                break
+            if len(collected) >= MAX_PR_FILES:
+                truncated = True
+                break
+            if page >= MAX_PR_FILE_PAGES:
+                truncated = True
+                break
+            link = headers.get("link", "")
+            if link and 'rel="next"' not in link:
+                break
+            page += 1
+        if expected_total is not None and len(collected) < expected_total and not truncated:
+            # GitHub reported more changed files than it returned (for
+            # example past the endpoint cap). Record, do not hide.
+            truncated = True
+        if len(collected) > MAX_PR_FILES:
+            collected = collected[:MAX_PR_FILES]
+            truncated = True
+        return GitHubPullRequestFilesResult(files=collected, truncated=truncated, expected_total=expected_total)
+
+    @staticmethod
+    def _validate_full_name(full_name: str) -> str:
+        value = (full_name or "").strip()
+        parts = [p for p in value.split("/") if p]
+        if len(parts) != 2:
+            raise GitHubAppConfigError("repository full_name must be owner/repo")
+        return f"{parts[0]}/{parts[1]}"
+
+    @staticmethod
+    def _parse_pull_request(data: dict[str, Any]) -> GitHubPullRequestData:
+        node_id = data.get("node_id")
+        number = data.get("number")
+        title = data.get("title")
+        state = data.get("state")
+        head = data.get("head")
+        base = data.get("base")
+        if (
+            not isinstance(node_id, str) or not node_id
+            or not isinstance(number, int) or number <= 0
+            or not isinstance(title, str) or not title
+            or state not in ("open", "closed")
+            or not isinstance(head, dict) or not isinstance(base, dict)
+        ):
+            raise GitHubTransientError("GitHub pull request response missing fields")
+        head_ref = head.get("ref")
+        head_sha = head.get("sha")
+        base_ref = base.get("ref")
+        if (
+            not isinstance(head_ref, str) or not head_ref
+            or not isinstance(head_sha, str) or not head_sha
+            or not isinstance(base_ref, str) or not base_ref
+        ):
+            raise GitHubTransientError("GitHub pull request response missing branch fields")
+        base_sha = base.get("sha")
+        changed_files = data.get("changed_files")
+        return GitHubPullRequestData(
+            github_pr_id=node_id,
+            github_pr_number=number,
+            title=title,
+            state=state,
+            merged=data.get("merged") is True,
+            draft=data.get("draft") is True,
+            head_ref=head_ref,
+            head_sha=head_sha,
+            base_ref=base_ref,
+            base_sha=base_sha if isinstance(base_sha, str) and base_sha else None,
+            changed_files=changed_files if isinstance(changed_files, int) and changed_files >= 0 else None,
+        )
+
+    @staticmethod
+    def _parse_pull_request_file(item: Any) -> GitHubPullRequestFileData:
+        if not isinstance(item, dict):
+            raise GitHubTransientError("GitHub pull request file entry malformed")
+        filename = item.get("filename")
+        status = item.get("status")
+        additions = item.get("additions")
+        deletions = item.get("deletions")
+        changes = item.get("changes")
+        if (
+            not isinstance(filename, str) or not filename
+            or not isinstance(status, str) or not status
+            or not isinstance(additions, int) or additions < 0
+            or not isinstance(deletions, int) or deletions < 0
+            or not isinstance(changes, int) or changes < 0
+        ):
+            raise GitHubTransientError("GitHub pull request file entry missing fields")
+        patch = item.get("patch")
+        previous = item.get("previous_filename")
+        return GitHubPullRequestFileData(
+            filename=filename,
+            status=status,
+            additions=additions,
+            deletions=deletions,
+            changes=changes,
+            patch=patch if isinstance(patch, str) and patch else None,
+            previous_filename=previous if isinstance(previous, str) and previous else None,
+        )
 
     @staticmethod
     def _parse_repository(item: Any) -> GitHubRepositoryData:

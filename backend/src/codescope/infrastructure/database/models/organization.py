@@ -14,6 +14,7 @@ if TYPE_CHECKING:
     from codescope.infrastructure.database.models.github_installation import GitHubInstallation
     from codescope.infrastructure.database.models.organization_membership import OrganizationMembership
     from codescope.infrastructure.database.models.pull_request import PullRequest
+    from codescope.infrastructure.database.models.pull_request_file import PullRequestFile
     from codescope.infrastructure.database.models.repository import Repository
 
 
@@ -41,4 +42,9 @@ class Organization(Base, UUIDPrimaryKeyMixin, TimestampMixin):
         back_populates="organization",
         cascade="all, delete-orphan",
         foreign_keys="PullRequest.organization_id",
+    )
+    pull_request_files: Mapped[list["PullRequestFile"]] = relationship(
+        back_populates="organization",
+        cascade="all, delete-orphan",
+        foreign_keys="PullRequestFile.organization_id",
     )

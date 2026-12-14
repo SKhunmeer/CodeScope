@@ -31,6 +31,7 @@ from sqlalchemy import (
     ForeignKey,
     ForeignKeyConstraint,
     Index,
+    Integer,
     JSON,
     String,
     Text,
@@ -43,6 +44,7 @@ from codescope.infrastructure.database.models.base import Base, TimestampMixin, 
 
 if TYPE_CHECKING:
     from codescope.infrastructure.database.models.organization import Organization
+    from codescope.infrastructure.database.models.pull_request_file import PullRequestFile
     from codescope.infrastructure.database.models.repository import Repository
 
 STATE_OPEN = "open"
@@ -50,12 +52,23 @@ STATE_CLOSED = "closed"
 
 ALL_STATES = (STATE_OPEN, STATE_CLOSED)
 
+# File ingestion sync state (Task 3). Stored on pull_requests so a
+# partial or truncated ingestion is visible without joining files.
+SYNC_PENDING = "pending"
+SYNC_COMPLETE = "complete"
+SYNC_PARTIAL = "partial"
+SYNC_TRUNCATED = "truncated"
+SYNC_FAILED = "failed"
+
+ALL_SYNC_STATES = (SYNC_PENDING, SYNC_COMPLETE, SYNC_PARTIAL, SYNC_TRUNCATED, SYNC_FAILED)
+
 
 class PullRequest(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     """A GitHub pull request persisted from webhook events."""
 
     __tablename__ = "pull_requests"
     __table_args__ = (
+        UniqueConstraint("id", "organization_id", name="uq_pull_request_id_org"),
         UniqueConstraint("github_pr_id", name="uq_pull_request_github_pr_id"),
         UniqueConstraint(
             "repository_id", "github_pr_number", name="uq_pull_request_repo_number"
@@ -71,6 +84,10 @@ class PullRequest(Base, UUIDPrimaryKeyMixin, TimestampMixin):
         ),
         CheckConstraint(
             "github_pr_number >= 1", name="ck_pull_request_number_positive"
+        ),
+        CheckConstraint(
+            "files_sync_state IN ('pending','complete','partial','truncated','failed')",
+            name="ck_pull_request_files_sync_state",
         ),
         Index(
             "ix_pull_requests_org_state", "organization_id", "pr_state", "updated_at"
@@ -128,6 +145,18 @@ class PullRequest(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     github_merged_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    # --- File ingestion sync state (Task 3) --- #
+    files_sync_state: Mapped[str] = mapped_column(
+        String(50), nullable=False, default=SYNC_PENDING, server_default=SYNC_PENDING
+    )
+    files_synced_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    files_synced_head_sha: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    files_expected_total: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    files_stored_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
 
     organization: Mapped["Organization"] = relationship(
         back_populates="pull_requests",
@@ -136,4 +165,9 @@ class PullRequest(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     repository: Mapped["Repository"] = relationship(
         back_populates="pull_requests",
         foreign_keys=[repository_id],
+    )
+    files: Mapped[list["PullRequestFile"]] = relationship(
+        back_populates="pull_request",
+        cascade="all, delete-orphan",
+        foreign_keys="PullRequestFile.pull_request_id",
     )
