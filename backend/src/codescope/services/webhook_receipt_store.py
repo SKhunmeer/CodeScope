@@ -180,7 +180,7 @@ async def _transition(
             GitHubWebhookReceipt.processing_status == STATUS_PROCESSING,
         )
         .values(**values)
-        .execution_options(synchronize_session=False)
+        .execution_options(synchronize_session="fetch")
     )
     if claimed_by is not None:
         stmt = stmt.where(GitHubWebhookReceipt.claimed_by == claimed_by)
