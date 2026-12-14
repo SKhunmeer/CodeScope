@@ -161,8 +161,18 @@ services and resolving the organization only from the trusted
 - `installation_repositories` (`added`/`removed`) runs a full
   reconciliation through the repository sync service; GitHub stays
   the source of truth.
+- `pull_request` actions `opened`, `synchronize`, `reopened`, and
+  `closed` persist pull request state in `pull_requests` through
+  `PullRequestWebhookService` (migration `0ffbf9ba4f49`). The
+  organization comes only from the trusted installation row, and the
+  repository must belong to that installation and organization;
+  a missing installation/repository (or an inactive repository) is
+  `ignored`, an ownership conflict is `failed`. Any other PR action
+  is `ignored` as unsupported. Repeated deliveries and repeated
+  `synchronize` events upsert one row per PR. No diff is fetched and
+  no review comment is published (later tasks).
 - Unknown installation, and every unsupported event/action (for
-  example `ping`, `push`, `pull_request` for now), becomes `ignored`
+  example `ping`, `push`), becomes `ignored`
   and is never retried. Future events register one handler each in
   the dispatcher; claiming and retry behavior do not change.
 - Permanent errors (malformed payload, ownership conflict, GitHub
@@ -196,6 +206,8 @@ batch finishes; engines and pools then close.
 | Processing errors | `backend/src/codescope/services/webhook_processing_errors.py` |
 | Receipt store (claim + transitions) | `backend/src/codescope/services/webhook_receipt_store.py` |
 | Dispatcher | `backend/src/codescope/services/webhook_dispatcher.py` |
+| Pull request persistence | `backend/src/codescope/services/pull_request_webhooks.py` |
+| Pull request model | `backend/src/codescope/infrastructure/database/models/pull_request.py` |
 | Worker loop | `backend/src/codescope/services/webhook_worker.py` |
 | Worker entry point | `backend/src/codescope/webhook_worker.py` (`codescope-webhook-worker`) |
 | Lifecycle migration | `backend/migrations/versions/a720e96e8053_webhook_receipt_processing_lifecycle.py` |
@@ -222,13 +234,25 @@ batch finishes; engines and pools then close.
   PostgreSQL only: disjoint concurrent claims under `SKIP LOCKED`,
   JSONB round-trip, full lifecycle. Skips when no test database is
   configured.
+- `backend/tests/unit/test_pull_request_webhooks.py` — PR actions
+  (opened/synchronize/reopened/closed), unsupported actions, invalid
+  payloads, missing installation/repository, inactive repository,
+  ownership conflicts, cross-tenant protection, duplicate deliveries,
+  repeated synchronize, stale-lease recovery, and retry then success.
+- `backend/tests/integration/test_pull_request_webhooks.py` — real
+  PostgreSQL only: JSONB payload, unique constraints, check
+  constraints, and the tenant composite foreign key. Skips when no
+  test database is configured.
 
 ## Known limits
 
-- Only `installation` and `installation_repositories` events are
-  handled. Everything else is stored and then marked `ignored`;
-  future handlers (pull requests etc.) plug into the dispatcher
-  without changing persistence, claiming, or retry behavior.
+- Handled events: `installation`, `installation_repositories`, and
+  `pull_request` (opened/synchronize/reopened/closed). Everything
+  else is stored and then marked `ignored`; future handlers plug into
+  the dispatcher without changing persistence, claiming, or retry
+  behavior.
+- Pull request diffs are not fetched and no AI review or GitHub
+  comment is published yet (later tasks).
 - No read API for receipts yet (by design: ingestion only), and no
   metrics beyond the existing application metrics and structured logs.
 - There is no lint configuration in this repository (no ruff/flake8
@@ -238,11 +262,9 @@ batch finishes; engines and pools then close.
 
 ## Migration status
 
-`a720e96e8053` is the single head (`alembic heads`), on top of
-`ba908f86b954`. Offline SQL generation for `upgrade head` succeeds
-and includes `github_webhook_receipts` with the lifecycle columns.
-The migrations were **not** applied live in the environment where
-they were written, because no PostgreSQL was reachable there (Docker
-was down at the time). Run `alembic upgrade head` against a real
-database before relying on persistence or worker claiming in
-production.
+`0ffbf9ba4f49` is the single head (`alembic heads`), on top of
+`a720e96e8053`, then `ba908f86b954`. A live `alembic upgrade head`
+was run against fresh PostgreSQL databases during Task 1 and Task 2
+validation, including a fresh-database run of all migrations to
+`0ffbf9ba4f49`. Run `alembic upgrade head` against your database
+before relying on persistence or worker claiming in production.

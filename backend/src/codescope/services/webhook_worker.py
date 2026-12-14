@@ -41,6 +41,7 @@ from codescope.services.webhook_processing_errors import (
     PermanentProcessingError,
     TransientProcessingError,
     UnknownInstallationError,
+    UnknownRepositoryError,
     UnsupportedEventError,
 )
 
@@ -222,6 +223,8 @@ class WebhookWorker:
         except UnsupportedEventError as exc:
             await self._record_ignored(claimed, exc.reason)
         except UnknownInstallationError as exc:
+            await self._record_ignored(claimed, exc.reason)
+        except UnknownRepositoryError as exc:
             await self._record_ignored(claimed, exc.reason)
         except PermanentProcessingError as exc:
             logger.warning(

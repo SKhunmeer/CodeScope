@@ -9,6 +9,9 @@ services. This module owns no business rules of its own:
   ``RepositorySyncService`` for a full reconciliation against GitHub;
   the payload lists are validated for shape but GitHub remains the
   source of truth, exactly like the Task 3.2 sync rules.
+- ``pull_request`` (opened/synchronize/reopened/closed) persists PR
+  state through ``PullRequestWebhookService`` under the trusted
+  installation and repository rows.
 - ``installation.created`` never associates an installation: association
   requires an authorized tenant context (Task 3.2 rule). When a trusted
   row already exists the account fields are refreshed; otherwise the
@@ -24,7 +27,7 @@ raise the typed errors in ``webhook_processing_errors``. GitHub/service
 exceptions are mapped here to permanent vs transient; the worker owns
 receipt status transitions and retry scheduling.
 
-Future events (pull requests etc.) register one handler each in
+Future events (push etc.) register one handler each in
 ``WebhookDispatcher._handlers`` / the dispatch table below; persistence,
 claiming, and retry behavior do not change.
 """
@@ -58,10 +61,12 @@ from codescope.services.github_sync_errors import (
     RepositoryOwnershipConflictError,
 )
 from codescope.services.github_webhook_ingestion import extract_github_installation_id
+from codescope.services.pull_request_webhooks import PullRequestWebhookService
 from codescope.services.webhook_processing_errors import (
     PermanentProcessingError,
     TransientProcessingError,
     UnknownInstallationError,
+    UnknownRepositoryError,
     UnsupportedEventError,
 )
 from codescope.services.webhook_receipt_store import ClaimedReceipt
@@ -87,6 +92,7 @@ class WebhookDispatcher:
         *,
         lifecycle_service: GitHubInstallationService | None = None,
         sync_service: RepositorySyncService | None = None,
+        pr_service: PullRequestWebhookService | None = None,
         client_factory: Callable[[str], Any] | None = None,
     ) -> None:
         self._lifecycle = lifecycle_service or GitHubInstallationService(
@@ -95,6 +101,7 @@ class WebhookDispatcher:
         self._sync = sync_service or RepositorySyncService(
             token_service, self._lifecycle, client_factory=client_factory
         )
+        self._pr = pr_service or PullRequestWebhookService()
 
     # -- payload helpers ------------------------------------------------- #
 
@@ -196,6 +203,20 @@ class WebhookDispatcher:
         )
         return DispatchOutcome(COMPLETED, f"repositories_{action}_synced")
 
+    # -- pull request events ---------------------------------------------- #
+
+    async def _handle_pull_request(self, session: AsyncSession, receipt: ClaimedReceipt, action: str | None) -> DispatchOutcome:
+        # Unsupported actions raise UnsupportedEventError inside the
+        # service before any database read, so they are ignored.
+        await self._pr.handle_pull_request_event(
+            session,
+            payload=receipt.payload,
+            action=action,
+            github_installation_id=self._github_installation_id(receipt),
+            delivery_id=receipt.github_delivery_id,
+        )
+        return DispatchOutcome(COMPLETED, f"pull_request_{action or 'none'}")
+
     # -- entry point ------------------------------------------------------- #
 
     async def dispatch(self, session: AsyncSession, receipt: ClaimedReceipt) -> DispatchOutcome:
@@ -211,10 +232,12 @@ class WebhookDispatcher:
                 return await self._handle_installation(session, receipt, action)
             if event == "installation_repositories":
                 return await self._handle_installation_repositories(session, receipt, action)
-            # Everything else (ping, pull_request, push, ...) has no
-            # handler yet. Prepared for future handlers, ignored for now.
+            if event == "pull_request":
+                return await self._handle_pull_request(session, receipt, action)
+            # Everything else (ping, push, ...) has no handler yet.
+            # Prepared for future handlers, ignored for now.
             raise UnsupportedEventError(f"unsupported_event:{event}")
-        except (UnsupportedEventError, UnknownInstallationError, PermanentProcessingError, TransientProcessingError):
+        except (UnsupportedEventError, UnknownInstallationError, UnknownRepositoryError, PermanentProcessingError, TransientProcessingError):
             raise
         except InstallationNotFoundForLifecycleError as exc:
             raise UnknownInstallationError("unknown_installation") from exc

@@ -33,6 +33,19 @@ class UnknownInstallationError(ValueError):
         self.reason = reason
 
 
+class UnknownRepositoryError(ValueError):
+    """No trusted repository row exists for the payload's GitHub ID.
+
+    Maps to IGNORED like an unknown installation: the event belongs
+    to a repository this deployment has not synced (or has since
+    deactivated), so no tenant operation is attempted.
+    """
+
+    def __init__(self, reason: str = "unknown_repository") -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
 class PermanentProcessingError(ValueError):
     """The event can never succeed as-is (invalid payload, ownership
     conflict, auth/config failure). Maps to FAILED without retry."""

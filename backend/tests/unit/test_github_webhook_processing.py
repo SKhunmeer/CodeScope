@@ -388,7 +388,6 @@ async def test_tenant_isolation_repo_conflict_is_permanent_failure(session_facto
 
 @pytest.mark.parametrize("event,payload", [
     ("ping", {"zen": "hi"}),
-    ("pull_request", {"action": "opened", "installation": {"id": GID}}),
     ("push", {"ref": "refs/heads/main"}),
     ("installation", {"action": "mystery_action", "installation": {"id": GID}}),
 ])
