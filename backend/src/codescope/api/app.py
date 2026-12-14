@@ -21,6 +21,7 @@ from fastapi.responses import Response
 from codescope.api.errors import register_error_handlers
 from codescope.api.middleware import CorrelationMiddleware, MetricsMiddleware
 from codescope.api.v1.health import router as health_router
+from codescope.api.v1.webhooks import router as webhooks_router
 from codescope.infrastructure.database.engine import (
     close_database,
     init_database,
@@ -102,6 +103,7 @@ def create_app(settings: Settings) -> FastAPI:
 
     register_error_handlers(app)
     app.include_router(health_router)
+    app.include_router(webhooks_router)
 
     metrics_handler = _metrics_endpoint_factory(settings)
     if metrics_handler is not None:

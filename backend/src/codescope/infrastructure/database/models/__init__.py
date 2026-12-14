@@ -2,6 +2,7 @@
 
 from codescope.infrastructure.database.models.base import Base
 from codescope.infrastructure.database.models.github_installation import GitHubInstallation
+from codescope.infrastructure.database.models.github_webhook_receipt import GitHubWebhookReceipt
 from codescope.infrastructure.database.models.organization import Organization
 from codescope.infrastructure.database.models.organization_membership import OrganizationMembership
 from codescope.infrastructure.database.models.repository import Repository
@@ -13,5 +14,6 @@ __all__ = [
     "User",
     "OrganizationMembership",
     "GitHubInstallation",
+    "GitHubWebhookReceipt",
     "Repository",
 ]

@@ -7,9 +7,19 @@ from codescope.integrations.github.api_client import (
     GitHubInstallationDetails,
     GitHubRepositoryData,
 )
+from codescope.integrations.github.webhook_signature import (
+    WebhookConfigError,
+    WebhookSignatureError,
+    compute_signature,
+    verify_webhook_signature,
+)
 
 __all__ = [
     "GitHubInstallationClient",
     "GitHubInstallationDetails",
     "GitHubRepositoryData",
+    "WebhookConfigError",
+    "WebhookSignatureError",
+    "compute_signature",
+    "verify_webhook_signature",
 ]

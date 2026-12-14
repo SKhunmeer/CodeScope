@@ -1,0 +1,244 @@
+"""GitHub webhook event dispatcher (Task 3.4).
+
+Translates a claimed receipt into calls on the existing Task 3.2
+services. This module owns no business rules of its own:
+
+- Installation lifecycle actions call ``GitHubInstallationService``
+  (suspend/unsuspend/delete/record updated).
+- ``installation_repositories`` (added/removed) calls
+  ``RepositorySyncService`` for a full reconciliation against GitHub;
+  the payload lists are validated for shape but GitHub remains the
+  source of truth, exactly like the Task 3.2 sync rules.
+- ``installation.created`` never associates an installation: association
+  requires an authorized tenant context (Task 3.2 rule). When a trusted
+  row already exists the account fields are refreshed; otherwise the
+  event is ignored (``installation_not_associated``).
+
+Tenant safety: the organization is taken only from the trusted
+``github_installations`` row resolved by GitHub installation ID
+(``tenant_repos.get_installation_by_github_id``). Payload fields such as
+account login are data, never identity proof.
+
+Outcomes: handlers return ``DispatchOutcome`` for completed/ignored, or
+raise the typed errors in ``webhook_processing_errors``. GitHub/service
+exceptions are mapped here to permanent vs transient; the worker owns
+receipt status transitions and retry scheduling.
+
+Future events (pull requests etc.) register one handler each in
+``WebhookDispatcher._handlers`` / the dispatch table below; persistence,
+claiming, and retry behavior do not change.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any
+
+from sqlalchemy.exc import InterfaceError, OperationalError, SQLAlchemyError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from codescope.integrations.github_app.errors import (
+    GitHubAppConfigError,
+    GitHubAppError,
+    GitHubAuthError,
+    GitHubInstallationNotFoundError,
+    GitHubRateLimitError,
+    GitHubTransientError,
+)
+from codescope.infrastructure.database.models import GitHubInstallation
+from codescope.observability.logging import get_logger
+from codescope.services import tenant_repos
+from codescope.services.github_installations import GitHubInstallationService
+from codescope.services.github_repo_sync import RepositorySyncService
+from codescope.services.github_sync_errors import (
+    InstallationIdentityMismatchError,
+    InstallationNotActiveError,
+    InstallationNotFoundForLifecycleError,
+    RepositoryOwnershipConflictError,
+)
+from codescope.services.github_webhook_ingestion import extract_github_installation_id
+from codescope.services.webhook_processing_errors import (
+    PermanentProcessingError,
+    TransientProcessingError,
+    UnknownInstallationError,
+    UnsupportedEventError,
+)
+from codescope.services.webhook_receipt_store import ClaimedReceipt
+
+logger = get_logger(__name__)
+
+COMPLETED = "completed"
+IGNORED = "ignored"
+
+
+@dataclass(frozen=True, slots=True)
+class DispatchOutcome:
+    kind: str  # COMPLETED or IGNORED
+    reason: str = ""
+
+
+class WebhookDispatcher:
+    """Dispatch claimed receipts to existing GitHub services."""
+
+    def __init__(
+        self,
+        token_service: Any,
+        *,
+        lifecycle_service: GitHubInstallationService | None = None,
+        sync_service: RepositorySyncService | None = None,
+        client_factory: Callable[[str], Any] | None = None,
+    ) -> None:
+        self._lifecycle = lifecycle_service or GitHubInstallationService(
+            token_service, client_factory=client_factory
+        )
+        self._sync = sync_service or RepositorySyncService(
+            token_service, self._lifecycle, client_factory=client_factory
+        )
+
+    # -- payload helpers ------------------------------------------------- #
+
+    @staticmethod
+    def _action(payload: dict[str, Any]) -> str | None:
+        action = payload.get("action")
+        return action if isinstance(action, str) and action else None
+
+    @staticmethod
+    def _installation_block(payload: dict[str, Any]) -> dict[str, Any]:
+        block = payload.get("installation")
+        if not isinstance(block, dict):
+            raise PermanentProcessingError("malformed_installation_payload")
+        return block
+
+    @staticmethod
+    def _account_fields(installation: dict[str, Any]) -> tuple[str | None, str | None]:
+        account = installation.get("account")
+        if not isinstance(account, dict):
+            return None, None
+        login = account.get("login")
+        acct_type = account.get("type")
+        return (
+            login if isinstance(login, str) and login else None,
+            acct_type if isinstance(acct_type, str) and acct_type else None,
+        )
+
+    def _github_installation_id(self, receipt: ClaimedReceipt) -> int:
+        gid = receipt.github_installation_id or extract_github_installation_id(receipt.payload)
+        if gid is None or gid <= 0:
+            raise PermanentProcessingError("missing_installation_id")
+        return gid
+
+    async def _resolve_installation(
+        self, session: AsyncSession, github_installation_id: int
+    ) -> GitHubInstallation:
+        """Trusted-row resolution only; never payload-derived identity."""
+        row = await tenant_repos.get_installation_by_github_id(
+            session, github_installation_id=github_installation_id
+        )
+        if row is None:
+            raise UnknownInstallationError("unknown_installation")
+        return row
+
+    # -- installation events --------------------------------------------- #
+
+    async def _handle_installation(self, session: AsyncSession, receipt: ClaimedReceipt, action: str | None) -> DispatchOutcome:
+        gid = self._github_installation_id(receipt)
+        payload = receipt.payload
+        installation = self._installation_block(payload)
+        login, acct_type = self._account_fields(installation)
+
+        if action == "created":
+            # Never associate from a webhook (Task 3.2 rule). Refresh an
+            # existing trusted row; otherwise ignore.
+            row = await tenant_repos.get_installation_by_github_id(
+                session, github_installation_id=gid
+            )
+            if row is None:
+                raise UnknownInstallationError("installation_not_associated")
+            suspended = True if installation.get("suspended_by") else None
+            await self._lifecycle.record_installation_updated(
+                session,
+                github_installation_id=gid,
+                account_login=login,
+                account_type=acct_type,
+                suspended=suspended,
+            )
+            return DispatchOutcome(COMPLETED, "installation_created_recorded")
+        if action == "deleted":
+            await self._lifecycle.delete_installation(session, github_installation_id=gid)
+            return DispatchOutcome(COMPLETED, "installation_deleted")
+        if action == "suspend":
+            await self._lifecycle.suspend_installation(session, github_installation_id=gid)
+            return DispatchOutcome(COMPLETED, "installation_suspended")
+        if action == "unsuspend":
+            await self._lifecycle.unsuspend_installation(session, github_installation_id=gid)
+            return DispatchOutcome(COMPLETED, "installation_unsuspended")
+        if action == "new_permissions_accepted":
+            await self._lifecycle.record_installation_updated(
+                session, github_installation_id=gid, account_login=login, account_type=acct_type
+            )
+            return DispatchOutcome(COMPLETED, "installation_permissions_updated")
+        raise UnsupportedEventError(f"unsupported_installation_action:{action or 'none'}")
+
+    # -- installation repository events ----------------------------------- #
+
+    async def _handle_installation_repositories(self, session: AsyncSession, receipt: ClaimedReceipt, action: str | None) -> DispatchOutcome:
+        if action not in {"added", "removed"}:
+            raise UnsupportedEventError(f"unsupported_installation_repositories_action:{action or 'none'}")
+        list_key = "repositories_added" if action == "added" else "repositories_removed"
+        if not isinstance(receipt.payload.get(list_key), list):
+            raise PermanentProcessingError("malformed_repositories_payload")
+        # Full reconciliation against GitHub (Task 3.2 rules); org and
+        # installation row come only from the trusted installation row.
+        row = await self._resolve_installation(session, self._github_installation_id(receipt))
+        await self._sync.sync_installation_repositories(
+            session, organization_id=row.organization_id, installation_row_id=row.id
+        )
+        return DispatchOutcome(COMPLETED, f"repositories_{action}_synced")
+
+    # -- entry point ------------------------------------------------------- #
+
+    async def dispatch(self, session: AsyncSession, receipt: ClaimedReceipt) -> DispatchOutcome:
+        """Run the business operation for one claimed receipt.
+
+        Business writes are flushed by the underlying services; the
+        caller (worker) commits or rolls back the whole attempt.
+        """
+        event = receipt.event_type
+        action = self._action(receipt.payload)
+        try:
+            if event == "installation":
+                return await self._handle_installation(session, receipt, action)
+            if event == "installation_repositories":
+                return await self._handle_installation_repositories(session, receipt, action)
+            # Everything else (ping, pull_request, push, ...) has no
+            # handler yet. Prepared for future handlers, ignored for now.
+            raise UnsupportedEventError(f"unsupported_event:{event}")
+        except (UnsupportedEventError, UnknownInstallationError, PermanentProcessingError, TransientProcessingError):
+            raise
+        except InstallationNotFoundForLifecycleError as exc:
+            raise UnknownInstallationError("unknown_installation") from exc
+        except RepositoryOwnershipConflictError as exc:
+            raise PermanentProcessingError("repository_ownership_conflict") from exc
+        except InstallationNotActiveError as exc:
+            raise PermanentProcessingError("installation_not_active") from exc
+        except InstallationIdentityMismatchError as exc:
+            raise PermanentProcessingError("installation_identity_mismatch") from exc
+        except GitHubRateLimitError as exc:
+            raise TransientProcessingError(
+                "github_rate_limited", retry_after_seconds=exc.retry_after_seconds
+            ) from exc
+        except GitHubTransientError as exc:
+            raise TransientProcessingError("github_transient_error") from exc
+        except (GitHubAuthError, GitHubAppConfigError, GitHubInstallationNotFoundError) as exc:
+            # Includes GitHubAppError config/auth/not-found families.
+            raise PermanentProcessingError("github_permanent_error") from exc
+        except PermissionError as exc:
+            raise PermanentProcessingError("permission_denied") from exc
+        except (OperationalError, InterfaceError) as exc:
+            raise TransientProcessingError("database_unavailable") from exc
+        except SQLAlchemyError as exc:
+            raise TransientProcessingError("database_error") from exc
+
+
+__all__ = ["COMPLETED", "IGNORED", "DispatchOutcome", "WebhookDispatcher"]

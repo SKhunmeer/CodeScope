@@ -117,6 +117,64 @@ class Settings(BaseSettings):
         default="2022-11-28",
         description="GitHub API version header value (X-GitHub-Api-Version).",
     )
+    github_webhook_secret: str | None = Field(
+        default=None,
+        description=(
+            "Shared secret used to verify GitHub webhook signatures (HMAC-SHA256). "
+            "Required by the webhook endpoint; verification fails closed when unset. "
+            "Never log or expose this value."
+        ),
+    )
+    github_webhook_max_body_bytes: int = Field(
+        default=5 * 1024 * 1024,
+        ge=1,
+        description="Maximum accepted GitHub webhook request body size in bytes.",
+    )
+    # Webhook background worker (Task 3.4). Disabled by default: the worker
+    # is a separate process (codescope-webhook-worker) and must be turned
+    # on explicitly. All values have safe development defaults.
+    webhook_worker_enabled: bool = Field(
+        default=False,
+        description="Enable the webhook processing worker entry point. The API process never runs it.",
+    )
+    webhook_worker_poll_interval_seconds: float = Field(
+        default=2.0,
+        ge=0.1,
+        description="Idle polling interval for pending webhook receipts.",
+    )
+    webhook_worker_batch_size: int = Field(
+        default=10,
+        ge=1,
+        le=100,
+        description="Maximum receipts claimed per polling cycle.",
+    )
+    webhook_worker_concurrency: int = Field(
+        default=5,
+        ge=1,
+        le=50,
+        description="Maximum receipts processed at the same time by one worker process.",
+    )
+    webhook_worker_max_attempts: int = Field(
+        default=5,
+        ge=1,
+        le=100,
+        description="Maximum processing attempts per receipt before it is marked failed.",
+    )
+    webhook_worker_initial_retry_delay_seconds: float = Field(
+        default=5.0,
+        gt=0,
+        description="First retry delay; doubles on each attempt up to the maximum.",
+    )
+    webhook_worker_max_retry_delay_seconds: float = Field(
+        default=300.0,
+        gt=0,
+        description="Upper cap for exponential retry delays (and provider Retry-After hints).",
+    )
+    webhook_worker_stale_timeout_seconds: float = Field(
+        default=300.0,
+        gt=0,
+        description="Worker lease length. Processing rows past lease expiry are claimable again.",
+    )
 
     # ------------------------------------------------------------------ #
     # Observability — OpenTelemetry
@@ -198,6 +256,14 @@ class Settings(BaseSettings):
             raise ValueError("github_api_base_url must start with http:// or https://")
         return v.rstrip("/")
 
+    @field_validator("github_webhook_secret")
+    @classmethod
+    def validate_github_webhook_secret(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        s = str(v).strip()
+        return s or None
+
     @model_validator(mode="after")
     def enforce_production_guards(self) -> "Settings":
         if self.is_production:
@@ -245,10 +311,11 @@ class Settings(BaseSettings):
     def __repr__(self) -> str:
         # Secret-safe: DSNs and GitHub secrets never printed.
         gh = "set" if self.github_app_id and self.github_app_private_key else "not_set"
+        webhook = "set" if self.github_webhook_secret else "not_set"
         return (
             f"Settings(app={self.app_name!r}, env={self.environment!r}, "
             f"database={self.database_url_redacted!r}, redis={self.redis_url_redacted!r}, "
-            f"github={gh}, otel_enabled={self.otel_enabled}, metrics_enabled={self.metrics_enabled})"
+            f"github={gh}, webhook={webhook}, otel_enabled={self.otel_enabled}, metrics_enabled={self.metrics_enabled})"
         )
 
 
