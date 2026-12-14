@@ -16,10 +16,13 @@ from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING
 
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
 
 from codescope.api.errors import register_error_handlers
 from codescope.api.middleware import CorrelationMiddleware, MetricsMiddleware
+from codescope.api.v1.auth import router as auth_router
+from codescope.api.v1.dashboard import router as dashboard_router
 from codescope.api.v1.health import router as health_router
 from codescope.api.v1.webhooks import router as webhooks_router
 from codescope.infrastructure.database.engine import (
@@ -104,6 +107,8 @@ def create_app(settings: Settings) -> FastAPI:
     register_error_handlers(app)
     app.include_router(health_router)
     app.include_router(webhooks_router)
+    app.include_router(auth_router)
+    app.include_router(dashboard_router)
 
     metrics_handler = _metrics_endpoint_factory(settings)
     if metrics_handler is not None:
@@ -119,6 +124,15 @@ def create_app(settings: Settings) -> FastAPI:
     # metrics so access logs carry request_id context.
     app.add_middleware(MetricsMiddleware, enabled=settings.metrics_enabled)
     app.add_middleware(CorrelationMiddleware)
+    origins = [o.strip() for o in settings.cors_allow_origins.split(",") if o.strip()]
+    if origins:
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=origins,
+            allow_credentials=True,
+            allow_methods=["GET", "POST", "OPTIONS"],
+            allow_headers=["Content-Type", "X-CSRF-Token"],
+        )
 
     return app
 

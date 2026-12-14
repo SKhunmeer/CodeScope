@@ -60,6 +60,7 @@ def test_x_user_id_rejected_in_production(monkeypatch):
     monkeypatch.setenv("LOG_FORMAT", "json")
     monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://codescope:strongpass@localhost:5432/codescope")
     monkeypatch.setenv("REDIS_URL", "redis://:strongpass@localhost:6379/0")
+    monkeypatch.setenv("DASHBOARD_SESSION_SECRET", "test-prod-session-secret")
     get_settings.cache_clear()
     try:
         app = _make_test_app()

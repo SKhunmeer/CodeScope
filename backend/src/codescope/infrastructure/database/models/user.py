@@ -20,6 +20,9 @@ class User(Base, UUIDPrimaryKeyMixin, TimestampMixin):
 
     email: Mapped[str] = mapped_column(String(320), nullable=False, unique=True)
     display_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    # scrypt hash for dashboard login (Task 7). Nullable so existing
+    # rows stay valid; password login fails closed when unset.
+    password_hash: Mapped[str | None] = mapped_column(String(512), nullable=True)
     account_status: Mapped[str] = mapped_column(String(50), nullable=False, default="active")
 
     memberships: Mapped[list["OrganizationMembership"]] = relationship(

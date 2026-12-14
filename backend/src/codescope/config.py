@@ -244,6 +244,22 @@ class Settings(BaseSettings):
         description="Max summary body characters (GitHub limit is 65536).",
     )
 
+    # Dashboard session auth (Task 7). The secret signs session
+    # cookies. Unset = login fails closed (503). Never log it.
+    dashboard_session_secret: str | None = Field(
+        default=None,
+        description="HMAC secret for dashboard session cookies. Required to enable login.",
+    )
+    dashboard_cookie_secure: bool = Field(
+        default=False,
+        description="Set Secure flag on session cookies. Forced true in production.",
+    )
+    dashboard_session_ttl_seconds: int = Field(default=7 * 24 * 3600, ge=300, le=30 * 24 * 3600)
+    cors_allow_origins: str = Field(
+        default="http://localhost:3000",
+        description="Comma-separated browser origins allowed to call the API with credentials.",
+    )
+
     # ------------------------------------------------------------------ #
     # Observability — OpenTelemetry
     # ------------------------------------------------------------------ #
@@ -335,6 +351,8 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def enforce_production_guards(self) -> "Settings":
         if self.is_production:
+            if not self.dashboard_session_secret:
+                raise ValueError("DASHBOARD_SESSION_SECRET must be set in production")
             if self.debug:
                 raise ValueError("DEBUG must be false in production")
             if self.database_echo:
