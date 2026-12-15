@@ -113,10 +113,21 @@ function query(params: Record<string, string | number | undefined | null>): stri
 }
 
 export const api = {
-  login(email: string, password: string, csrfToken?: string | null): Promise<{ ok: boolean }> {
+    login(email: string, password: string, csrfToken?: string | null): Promise<{ ok: boolean }> {
     return request("/api/v1/auth/login", {
       method: "POST",
       body: JSON.stringify({ email, password }),
+      headers: csrfToken ? { "X-CSRF-Token": csrfToken } : undefined,
+    });
+  },
+
+  register(
+    input: { email: string; password: string; display_name?: string; organization_name?: string },
+    csrfToken?: string | null,
+  ): Promise<{ ok: boolean }> {
+    return request("/api/v1/auth/register", {
+      method: "POST",
+      body: JSON.stringify(input),
       headers: csrfToken ? { "X-CSRF-Token": csrfToken } : undefined,
     });
   },

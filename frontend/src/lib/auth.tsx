@@ -23,6 +23,7 @@ interface AuthState {
   expired: boolean;
   refresh: () => Promise<void>;
   login: (email: string, password: string, redirectTo?: string) => Promise<void>;
+  register: (input: { email: string; password: string; displayName?: string; organizationName?: string }, redirectTo?: string) => Promise<void>;
   logout: () => Promise<void>;
 }
 
@@ -98,6 +99,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [refresh, router],
   );
 
+  const register = useCallback(
+    async (
+      input: { email: string; password: string; displayName?: string; organizationName?: string },
+      redirectTo?: string,
+    ) => {
+      const csrf = await api.ensureCsrf();
+      await api.register(
+        {
+          email: input.email.trim(),
+          password: input.password,
+          display_name: input.displayName?.trim() || undefined,
+          organization_name: input.organizationName?.trim() || undefined,
+        },
+        csrf,
+      );
+      await refresh();
+      router.push(safeRedirect(redirectTo));
+    },
+    [refresh, router],
+  );
+
   const logout = useCallback(async () => {
     try {
       await api.logout();
@@ -120,9 +142,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       expired,
       refresh,
       login,
+      register,
       logout,
     }),
-    [user, organizations, activeOrgId, setActiveOrgId, loading, expired, refresh, login, logout],
+    [user, organizations, activeOrgId, setActiveOrgId, loading, expired, refresh, login, register, logout],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

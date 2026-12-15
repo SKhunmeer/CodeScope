@@ -134,7 +134,11 @@ function LoginForm() {
               {submitting ? "Signing in…" : "Sign in"}
             </button>
             <p className="mt-4 text-xs leading-relaxed text-zinc-400 dark:text-zinc-500">
-              Local preview only: sign in with the seeded demo account, then open Settings to review
+              No account yet?{" "}
+              <Link href="/register" className="font-medium text-zinc-600 hover:text-zinc-900 dark:text-zinc-300 dark:hover:text-zinc-50">
+                Create one
+              </Link>
+              . Local preview only: sign in with the seeded demo account, then open Settings to review
               the GitHub connection state.
             </p>
           </form>
