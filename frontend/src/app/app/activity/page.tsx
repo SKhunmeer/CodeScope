@@ -66,10 +66,10 @@ function PublicationsPage({ orgId }: { orgId: string }) {
               setStatus(value);
               setOffset(0);
             }}
-            className={`rounded-full px-3.5 py-1.5 text-sm font-medium transition ${
+            className={`rounded-md px-3.5 py-1.5 text-sm font-medium transition ${
               status === value
-                ? "bg-neutral-900 text-white dark:bg-white dark:text-neutral-900"
-                : "border border-neutral-300 hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800"
+                ? "bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900"
+                : "border border-zinc-300 hover:bg-zinc-100 dark:border-white/15 dark:hover:bg-white/[0.04]"
             }`}
           >
             {value === "" ? "All" : value.replace(/_/g, " ")}
@@ -93,7 +93,7 @@ function PublicationsPage({ orgId }: { orgId: string }) {
       ) : (
         <>
           <Card>
-            <ul className="divide-y divide-neutral-100 dark:divide-neutral-800">
+            <ul className="divide-y divide-zinc-100 dark:divide-white/[0.06]">
               {query.data?.items.map((pub) => (
                 <li key={pub.id} className="px-5 py-4">
                   <div className="flex flex-wrap items-start justify-between gap-3">
@@ -101,7 +101,7 @@ function PublicationsPage({ orgId }: { orgId: string }) {
                       <p className="font-medium">
                         {pub.repository_full_name ?? "Repository"} · PR #{pub.pr_number ?? "?"}
                       </p>
-                      <p className="mt-1 text-sm text-neutral-500 dark:text-neutral-400">
+                      <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
                         commit <span className="font-mono">{shortSha(pub.reviewed_commit_sha)}</span>
                         {" · attempts "}
                         {pub.attempt_count}
@@ -119,7 +119,7 @@ function PublicationsPage({ orgId }: { orgId: string }) {
                             href={pub.github_review_url}
                             target="_blank"
                             rel="noreferrer"
-                            className="font-medium text-accent hover:underline"
+                            className="font-medium text-blue-600 hover:underline dark:text-blue-400"
                           >
                             View GitHub review →
                           </a>
@@ -129,8 +129,8 @@ function PublicationsPage({ orgId }: { orgId: string }) {
                     <div className="flex flex-col items-end gap-2">
                       <PublicationBadge status={pub.status} />
                       <Link
-                        href={`/reviews/${pub.review_id}`}
-                        className="text-xs font-medium text-accent hover:underline"
+                        href={`/app/reviews/${pub.review_id}`}
+                        className="text-xs font-medium text-blue-600 hover:underline dark:text-blue-400"
                       >
                         Open review
                       </Link>
@@ -140,7 +140,7 @@ function PublicationsPage({ orgId }: { orgId: string }) {
               ))}
             </ul>
           </Card>
-          <div className="mt-4 flex items-center justify-between text-sm text-neutral-500 dark:text-neutral-400">
+          <div className="mt-4 flex items-center justify-between text-sm text-zinc-500 dark:text-zinc-400">
             <span>
               {total} total · page {Math.floor(offset / PAGE_SIZE) + 1} of {pages}
             </span>
@@ -149,7 +149,7 @@ function PublicationsPage({ orgId }: { orgId: string }) {
                 type="button"
                 disabled={offset === 0}
                 onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}
-                className="rounded-full border border-neutral-300 px-3 py-1.5 disabled:opacity-40 dark:border-neutral-700"
+                className="rounded-md border border-zinc-300 px-3 py-1.5 disabled:opacity-40 dark:border-white/15"
               >
                 Previous
               </button>
@@ -157,7 +157,7 @@ function PublicationsPage({ orgId }: { orgId: string }) {
                 type="button"
                 disabled={offset + PAGE_SIZE >= total}
                 onClick={() => setOffset(offset + PAGE_SIZE)}
-                className="rounded-full border border-neutral-300 px-3 py-1.5 disabled:opacity-40 dark:border-neutral-700"
+                className="rounded-md border border-zinc-300 px-3 py-1.5 disabled:opacity-40 dark:border-white/15"
               >
                 Next
               </button>

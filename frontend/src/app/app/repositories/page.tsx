@@ -61,7 +61,7 @@ function RepositoriesPage({ orgId }: { orgId: string }) {
           onChange={(e) => setSearchInput(e.target.value)}
           placeholder="Search repositories…"
           aria-label="Search repositories"
-          className="w-full max-w-sm rounded-full border border-neutral-300 bg-white px-4 py-2 text-sm outline-none focus:border-accent focus:ring-2 focus:ring-accent/30 dark:border-neutral-700 dark:bg-neutral-900"
+          className="w-full max-w-sm rounded-md border border-zinc-300 bg-white px-4 py-2 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 dark:border-white/15 dark:bg-ink-900"
         />
         <select
           value={status}
@@ -70,7 +70,7 @@ function RepositoriesPage({ orgId }: { orgId: string }) {
             setOffset(0);
           }}
           aria-label="Filter by status"
-          className="rounded-full border border-neutral-300 bg-white px-3 py-2 text-sm dark:border-neutral-700 dark:bg-neutral-900"
+          className="rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-white/15 dark:bg-ink-900"
         >
           <option value="">All statuses</option>
           <option value="active">Active</option>
@@ -95,29 +95,29 @@ function RepositoriesPage({ orgId }: { orgId: string }) {
       ) : (
         <>
           <Card>
-            <ul className="divide-y divide-neutral-100 dark:divide-neutral-800">
+            <ul className="divide-y divide-zinc-100 dark:divide-white/[0.06]">
               {query.data?.items.map((repo) => (
                 <li key={repo.id}>
                   <Link
-                    href={`/repositories/${repo.id}/pull-requests`}
-                    className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 transition hover:bg-neutral-50 dark:hover:bg-neutral-800/50"
+                    href={`/app/repositories/${repo.id}/pull-requests`}
+                    className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 transition hover:bg-zinc-50 dark:hover:bg-white/[0.02]"
                   >
                     <div className="min-w-0">
                       <p className="font-medium">
                         {repo.full_name}
-                        <span className="ml-2 text-xs font-normal text-neutral-500 dark:text-neutral-400">
+                        <span className="ml-2 text-xs font-normal text-zinc-500 dark:text-zinc-400">
                           {repo.is_private ? "Private" : "Public"}
                         </span>
                       </p>
-                      <p className="mt-0.5 text-sm text-neutral-500 dark:text-neutral-400">
+                      <p className="mt-0.5 text-sm text-zinc-500 dark:text-zinc-400">
                         default branch {repo.default_branch} · updated {formatDateTime(repo.updated_at)}
                       </p>
                     </div>
                     <div className="flex items-center gap-3 text-sm">
-                      <span className="text-neutral-500 dark:text-neutral-400">
+                      <span className="text-zinc-500 dark:text-zinc-400">
                         {repo.pull_request_count} pull request{repo.pull_request_count === 1 ? "" : "s"}
                       </span>
-                      <span className="rounded-full bg-neutral-100 px-2.5 py-0.5 text-xs font-medium text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300">
+                      <span className="rounded-md bg-zinc-100 px-2.5 py-0.5 text-xs font-medium text-zinc-600 dark:bg-white/10 dark:text-zinc-300">
                         {repo.status}
                       </span>
                     </div>
@@ -126,7 +126,7 @@ function RepositoriesPage({ orgId }: { orgId: string }) {
               ))}
             </ul>
           </Card>
-          <div className="mt-4 flex items-center justify-between text-sm text-neutral-500 dark:text-neutral-400">
+          <div className="mt-4 flex items-center justify-between text-sm text-zinc-500 dark:text-zinc-400">
             <span>
               Page {page} of {pages} · {total} total
             </span>
@@ -135,7 +135,7 @@ function RepositoriesPage({ orgId }: { orgId: string }) {
                 type="button"
                 disabled={offset === 0}
                 onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}
-                className="rounded-full border border-neutral-300 px-3 py-1.5 disabled:opacity-40 dark:border-neutral-700"
+                className="rounded-md border border-zinc-300 px-3 py-1.5 disabled:opacity-40 dark:border-white/15"
               >
                 Previous
               </button>
@@ -143,7 +143,7 @@ function RepositoriesPage({ orgId }: { orgId: string }) {
                 type="button"
                 disabled={offset + PAGE_SIZE >= total}
                 onClick={() => setOffset(offset + PAGE_SIZE)}
-                className="rounded-full border border-neutral-300 px-3 py-1.5 disabled:opacity-40 dark:border-neutral-700"
+                className="rounded-md border border-zinc-300 px-3 py-1.5 disabled:opacity-40 dark:border-white/15"
               >
                 Next
               </button>

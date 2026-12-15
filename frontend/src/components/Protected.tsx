@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, type ReactNode } from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -18,13 +18,15 @@ export function RequireAuth({
   children: (orgId: string) => ReactNode;
 }) {
   const router = useRouter();
+  const pathname = usePathname();
   const { user, loading, expired, activeOrgId, organizations } = useAuth();
 
   useEffect(() => {
     if (!loading && !user && !expired) {
-      router.replace("/login");
+      const next = encodeURIComponent(pathname ?? "/app");
+      router.replace(`/login?next=${next}`);
     }
-  }, [loading, user, expired, router]);
+  }, [loading, user, expired, router, pathname]);
 
   if (loading) return <LoadingState label="Checking your session…" />;
   if (!user) return <LoadingState label="Redirecting to sign in…" />;

@@ -3,33 +3,45 @@
 import type { ReactNode } from "react";
 import { ApiError } from "@/lib/api";
 
-export function Card({ children, className = "" }: { children: ReactNode; className?: string }) {
+export function Panel({ children, className = "" }: { children: ReactNode; className?: string }) {
   return (
     <div
-      className={`rounded-2xl border border-neutral-200 bg-white shadow-card dark:border-neutral-800 dark:bg-neutral-900 ${className}`}
+      className={`rounded-lg border border-zinc-200 bg-white dark:border-white/10 dark:bg-ink-900 ${className}`}
     >
       {children}
     </div>
   );
 }
 
+/** Backwards-compatible alias for existing imports. */
+export const Card = Panel;
+
 export function PageHeader({
   title,
   description,
   actions,
+  eyebrow,
 }: {
   title: string;
   description?: string;
   actions?: ReactNode;
+  eyebrow?: string;
 }) {
   return (
     <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight text-neutral-900 dark:text-neutral-50">
+      <div className="min-w-0">
+        {eyebrow ? (
+          <p className="text-xs font-medium uppercase tracking-[0.08em] text-zinc-400 dark:text-zinc-500">
+            {eyebrow}
+          </p>
+        ) : null}
+        <h1 className="mt-0.5 truncate text-[22px] font-semibold leading-7 tracking-tight text-zinc-900 dark:text-zinc-50">
           {title}
         </h1>
         {description ? (
-          <p className="mt-1 max-w-2xl text-sm text-neutral-500 dark:text-neutral-400">{description}</p>
+          <p className="mt-1 max-w-2xl text-sm leading-relaxed text-zinc-500 dark:text-zinc-400">
+            {description}
+          </p>
         ) : null}
       </div>
       {actions ? <div className="flex items-center gap-2">{actions}</div> : null}
@@ -41,7 +53,7 @@ export function Skeleton({ className = "" }: { className?: string }) {
   return (
     <div
       aria-hidden
-      className={`animate-pulse rounded-lg bg-neutral-200/70 dark:bg-neutral-800 ${className}`}
+      className={`animate-pulse rounded-md bg-zinc-200/70 dark:bg-white/[0.06] ${className}`}
     />
   );
 }
@@ -50,7 +62,7 @@ export function LoadingState({ label = "Loading…" }: { label?: string }) {
   return (
     <div role="status" className="space-y-3" aria-label={label}>
       <span className="sr-only">{label}</span>
-      <Skeleton className="h-28 w-full" />
+      <Skeleton className="h-24 w-full" />
       <Skeleton className="h-40 w-full" />
       <Skeleton className="h-40 w-full" />
     </div>
@@ -67,11 +79,13 @@ export function EmptyState({
   action?: ReactNode;
 }) {
   return (
-    <Card className="px-6 py-14 text-center">
-      <h2 className="text-base font-medium text-neutral-900 dark:text-neutral-100">{title}</h2>
-      <p className="mx-auto mt-2 max-w-md text-sm text-neutral-500 dark:text-neutral-400">{message}</p>
+    <Panel className="border-dashed px-6 py-12 text-center dark:border-white/10">
+      <h2 className="text-sm font-medium text-zinc-900 dark:text-zinc-100">{title}</h2>
+      <p className="mx-auto mt-1.5 max-w-md text-sm leading-relaxed text-zinc-500 dark:text-zinc-400">
+        {message}
+      </p>
       {action ? <div className="mt-5">{action}</div> : null}
-    </Card>
+    </Panel>
   );
 }
 
@@ -96,21 +110,21 @@ export function ErrorState({
   title?: string;
 }) {
   return (
-    <Card className="border-red-200 px-6 py-10 text-center dark:border-red-900/60">
-      <h2 className="text-base font-medium text-red-700 dark:text-red-300">{title}</h2>
-      <p className="mx-auto mt-2 max-w-md text-sm text-neutral-600 dark:text-neutral-400">
+    <Panel className="border-red-200 px-6 py-10 text-center dark:border-red-500/20">
+      <h2 className="text-sm font-medium text-red-700 dark:text-red-300">{title}</h2>
+      <p className="mx-auto mt-1.5 max-w-md text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">
         {errorText(error)}
       </p>
       {onRetry ? (
         <button
           type="button"
           onClick={onRetry}
-          className="mt-5 rounded-full bg-neutral-900 px-4 py-2 text-sm font-medium text-white transition hover:bg-neutral-700 dark:bg-white dark:text-neutral-900 dark:hover:bg-neutral-200"
+          className="mt-4 rounded-md border border-zinc-300 px-3.5 py-1.5 text-sm font-medium text-zinc-800 transition hover:bg-zinc-50 dark:border-white/15 dark:text-zinc-100 dark:hover:bg-white/[0.04]"
         >
           Retry
         </button>
       ) : null}
-    </Card>
+    </Panel>
   );
 }
 
@@ -119,7 +133,7 @@ export function StaleBanner({ isStale, onRefresh }: { isStale: boolean; onRefres
   return (
     <div
       role="status"
-      className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200"
+      className="mb-4 flex items-center justify-between gap-3 rounded-md border border-amber-200 bg-amber-50 px-3.5 py-2 text-sm text-amber-900 dark:border-amber-500/20 dark:bg-amber-950/25 dark:text-amber-200"
     >
       <span>Showing older data. Refresh to load the latest.</span>
       <button type="button" onClick={onRefresh} className="font-medium underline underline-offset-2">
@@ -129,44 +143,36 @@ export function StaleBanner({ isStale, onRefresh }: { isStale: boolean; onRefres
   );
 }
 
-const badgeBase =
-  "inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ring-inset";
-
-function Badge({
-  label,
-  className,
-}: {
-  label: string;
-  className: string;
-}) {
-  return <span className={`${badgeBase} ${className}`}>{label}</span>;
-}
-
-export function ReviewStatusBadge({ status }: { status: string | null | undefined }) {
-  if (!status) return <Badge label="No review" className="bg-neutral-100 text-neutral-600 ring-neutral-200 dark:bg-neutral-800 dark:text-neutral-300 dark:ring-neutral-700" />;
-  const styles: Record<string, string> = {
-    completed: "bg-emerald-50 text-emerald-700 ring-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:ring-emerald-900",
-    failed: "bg-red-50 text-red-700 ring-red-200 dark:bg-red-950/40 dark:text-red-300 dark:ring-red-900",
-  };
+/** Status is a small dot plus plain text. Never a pastel fill. */
+function StatusBadge({ label, dotClass }: { label: string; dotClass: string }) {
   return (
-    <Badge
-      label={status}
-      className={styles[status] ?? "bg-neutral-100 text-neutral-700 ring-neutral-200 dark:bg-neutral-800 dark:text-neutral-200 dark:ring-neutral-700"}
-    />
+    <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-xs font-medium text-zinc-600 dark:text-zinc-300">
+      <span aria-hidden className={`h-1.5 w-1.5 shrink-0 rounded-full ${dotClass}`} />
+      {label}
+    </span>
   );
 }
 
+export function ReviewStatusBadge({ status }: { status: string | null | undefined }) {
+  if (!status) return <StatusBadge label="No review" dotClass="bg-zinc-400 dark:bg-zinc-600" />;
+  const dots: Record<string, string> = {
+    completed: "bg-emerald-500",
+    failed: "bg-red-500",
+  };
+  return <StatusBadge label={status} dotClass={dots[status] ?? "bg-zinc-400"} />;
+}
+
 export function PublicationBadge({ status }: { status: string | null | undefined }) {
-  if (!status) return <Badge label="Not published" className="bg-neutral-100 text-neutral-600 ring-neutral-200 dark:bg-neutral-800 dark:text-neutral-300 dark:ring-neutral-700" />;
-  const styles: Record<string, string> = {
-    published: "bg-emerald-50 text-emerald-700 ring-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:ring-emerald-900",
-    partially_published: "bg-amber-50 text-amber-700 ring-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:ring-amber-900",
-    pending: "bg-sky-50 text-sky-700 ring-sky-200 dark:bg-sky-950/40 dark:text-sky-300 dark:ring-sky-900",
-    publishing: "bg-sky-50 text-sky-700 ring-sky-200 dark:bg-sky-950/40 dark:text-sky-300 dark:ring-sky-900",
-    reconciling: "bg-violet-50 text-violet-700 ring-violet-200 dark:bg-violet-950/40 dark:text-violet-300 dark:ring-violet-900",
-    retry: "bg-amber-50 text-amber-700 ring-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:ring-amber-900",
-    failed: "bg-red-50 text-red-700 ring-red-200 dark:bg-red-950/40 dark:text-red-300 dark:ring-red-900",
-    superseded: "bg-neutral-100 text-neutral-500 ring-neutral-200 dark:bg-neutral-800 dark:text-neutral-400 dark:ring-neutral-700",
+  if (!status) return <StatusBadge label="Not published" dotClass="bg-zinc-400 dark:bg-zinc-600" />;
+  const dots: Record<string, string> = {
+    published: "bg-emerald-500",
+    partially_published: "bg-amber-500",
+    pending: "bg-blue-500",
+    publishing: "bg-blue-500",
+    reconciling: "bg-violet-500",
+    retry: "bg-amber-500",
+    failed: "bg-red-500",
+    superseded: "bg-zinc-400",
   };
   const labels: Record<string, string> = {
     partially_published: "partially published",
@@ -178,27 +184,20 @@ export function PublicationBadge({ status }: { status: string | null | undefined
     failed: "failed",
     superseded: "superseded",
   };
-  return (
-    <Badge
-      label={labels[status] ?? status}
-      className={styles[status] ?? "bg-neutral-100 text-neutral-700 ring-neutral-200 dark:bg-neutral-800 dark:text-neutral-200 dark:ring-neutral-700"}
-    />
-  );
+  return <StatusBadge label={labels[status] ?? status} dotClass={dots[status] ?? "bg-zinc-400"} />;
 }
 
+const SEVERITY_DOTS: Record<string, string> = {
+  critical: "bg-red-500",
+  high: "bg-orange-500",
+  medium: "bg-amber-500",
+  low: "bg-sky-500",
+  info: "bg-zinc-400",
+};
+
 export function SeverityBadge({ severity }: { severity: string }) {
-  const styles: Record<string, string> = {
-    critical: "bg-red-50 text-red-700 ring-red-200 dark:bg-red-950/40 dark:text-red-300 dark:ring-red-900",
-    high: "bg-orange-50 text-orange-700 ring-orange-200 dark:bg-orange-950/40 dark:text-orange-300 dark:ring-orange-900",
-    medium: "bg-amber-50 text-amber-700 ring-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:ring-amber-900",
-    low: "bg-sky-50 text-sky-700 ring-sky-200 dark:bg-sky-950/40 dark:text-sky-300 dark:ring-sky-900",
-    info: "bg-neutral-100 text-neutral-600 ring-neutral-200 dark:bg-neutral-800 dark:text-neutral-300 dark:ring-neutral-700",
-  };
   return (
-    <Badge
-      label={severity}
-      className={styles[severity] ?? "bg-neutral-100 text-neutral-600 ring-neutral-200 dark:bg-neutral-800 dark:text-neutral-300 dark:ring-neutral-700"}
-    />
+    <StatusBadge label={severity} dotClass={SEVERITY_DOTS[severity] ?? "bg-zinc-400"} />
   );
 }
 
@@ -217,4 +216,11 @@ export function formatDateTime(value: string | null | undefined): string {
     hour: "2-digit",
     minute: "2-digit",
   });
+}
+
+export function formatDateShort(value: string | null | undefined): string {
+  if (!value) return "—";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return date.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
 }

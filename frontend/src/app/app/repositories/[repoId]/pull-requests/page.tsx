@@ -53,8 +53,8 @@ function RepoPrs({ orgId, repoId }: { orgId: string; repoId: string }) {
         description="Pull requests with their latest AI review and publication status."
         actions={
           <Link
-            href="/repositories"
-            className="rounded-full border border-neutral-300 px-4 py-2 text-sm font-medium transition hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800"
+            href="/app/repositories"
+            className="rounded-md border border-zinc-300 px-4 py-2 text-sm font-medium transition hover:bg-zinc-100 dark:border-white/15 dark:hover:bg-white/[0.04]"
           >
             ← All repositories
           </Link>
@@ -69,7 +69,7 @@ function RepoPrs({ orgId, repoId }: { orgId: string; repoId: string }) {
           onChange={(e) => setSearchInput(e.target.value)}
           placeholder="Search by title…"
           aria-label="Search pull requests by title"
-          className="w-full max-w-sm rounded-full border border-neutral-300 bg-white px-4 py-2 text-sm outline-none focus:border-accent focus:ring-2 focus:ring-accent/30 dark:border-neutral-700 dark:bg-neutral-900"
+          className="w-full max-w-sm rounded-md border border-zinc-300 bg-white px-4 py-2 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 dark:border-white/15 dark:bg-ink-900"
         />
         <div className="flex gap-2" role="tablist" aria-label="Filter by state">
           {[
@@ -86,10 +86,10 @@ function RepoPrs({ orgId, repoId }: { orgId: string; repoId: string }) {
                 setStateFilter(value);
                 setOffset(0);
               }}
-              className={`rounded-full px-4 py-2 text-sm font-medium transition ${
+              className={`rounded-md px-4 py-2 text-sm font-medium transition ${
                 stateFilter === value
-                  ? "bg-neutral-900 text-white dark:bg-white dark:text-neutral-900"
-                  : "border border-neutral-300 dark:border-neutral-700"
+                  ? "bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900"
+                  : "border border-zinc-300 dark:border-white/15"
               }`}
             >
               {label}
@@ -114,13 +114,13 @@ function RepoPrs({ orgId, repoId }: { orgId: string; repoId: string }) {
       ) : (
         <>
           <Card>
-            <ul className="divide-y divide-neutral-100 dark:divide-neutral-800">
+            <ul className="divide-y divide-zinc-100 dark:divide-white/[0.06]">
               {query.data?.items.map((pr) => (
                 <PullRequestRow key={pr.id} orgId={orgId} repoId={repoId} pr={pr} />
               ))}
             </ul>
           </Card>
-          <div className="mt-4 flex items-center justify-between text-sm text-neutral-500 dark:text-neutral-400">
+          <div className="mt-4 flex items-center justify-between text-sm text-zinc-500 dark:text-zinc-400">
             <span>
               {total} total · page {Math.floor(offset / PAGE_SIZE) + 1} of {pages}
             </span>
@@ -129,7 +129,7 @@ function RepoPrs({ orgId, repoId }: { orgId: string; repoId: string }) {
                 type="button"
                 disabled={offset === 0}
                 onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}
-                className="rounded-full border border-neutral-300 px-3 py-1.5 disabled:opacity-40 dark:border-neutral-700"
+                className="rounded-md border border-zinc-300 px-3 py-1.5 disabled:opacity-40 dark:border-white/15"
               >
                 Previous
               </button>
@@ -137,7 +137,7 @@ function RepoPrs({ orgId, repoId }: { orgId: string; repoId: string }) {
                 type="button"
                 disabled={offset + PAGE_SIZE >= total}
                 onClick={() => setOffset(offset + PAGE_SIZE)}
-                className="rounded-full border border-neutral-300 px-3 py-1.5 disabled:opacity-40 dark:border-neutral-700"
+                className="rounded-md border border-zinc-300 px-3 py-1.5 disabled:opacity-40 dark:border-white/15"
               >
                 Next
               </button>

@@ -27,7 +27,7 @@ describe("finding rendering", () => {
     expect(screen.getByText("critical")).toBeInTheDocument();
     expect(screen.getByText(/SQL injection/)).toBeInTheDocument();
     expect(screen.getByText(/src\/users\/search\.py/)).toBeInTheDocument();
-    expect(screen.getByText(/Lines 12–14/)).toBeInTheDocument();
+    expect(screen.getByText(/:12–14/)).toBeInTheDocument();
     expect(screen.getByText(/Posted inline on GitHub/)).toBeInTheDocument();
     expect(screen.getByText(/parameterized query/)).toBeInTheDocument();
   });

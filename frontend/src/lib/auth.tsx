@@ -22,13 +22,21 @@ interface AuthState {
   /** True when /me returned 401 (session missing/expired). */
   expired: boolean;
   refresh: () => Promise<void>;
-  login: (email: string, password: string) => Promise<void>;
+  login: (email: string, password: string, redirectTo?: string) => Promise<void>;
   logout: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthState | null>(null);
 
 const ORG_STORAGE_KEY = "codescope.activeOrgId";
+
+/** Only same-site absolute paths are valid post-login targets. */
+export function safeRedirect(target: string | null | undefined): string {
+  if (!target) return "/app";
+  if (!target.startsWith("/") || target.startsWith("//")) return "/app";
+  if (target.startsWith("/login")) return "/app";
+  return target;
+}
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const router = useRouter();
@@ -81,11 +89,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const login = useCallback(
-    async (email: string, password: string) => {
+    async (email: string, password: string, redirectTo?: string) => {
       const csrf = await api.ensureCsrf();
       await api.login(email.trim(), password, csrf);
       await refresh();
-      router.push("/");
+      router.push(safeRedirect(redirectTo));
     },
     [refresh, router],
   );
