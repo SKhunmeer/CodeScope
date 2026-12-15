@@ -6,16 +6,16 @@ import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { RequireAuth } from "@/components/Protected";
 import {
-  Card,
   EmptyState,
   ErrorState,
   LoadingState,
   PageHeader,
   StaleBanner,
-  formatDateTime,
+  relativeTime,
 } from "@/components/ui";
+import { I } from "@/components/icons";
 
-const PAGE_SIZE = 25;
+const PAGE_SIZE = 24;
 
 function RepositoriesPage({ orgId }: { orgId: string }) {
   const [searchInput, setSearchInput] = useState("");
@@ -50,7 +50,13 @@ function RepositoriesPage({ orgId }: { orgId: string }) {
     <>
       <PageHeader
         title="Repositories"
-        description="Repositories connected through your GitHub App installations."
+        eyebrow="Workspace"
+        description="Repositories connected through your GitHub App installations. Open one to see its pull requests."
+        actions={
+          <span className="rounded-md border border-zinc-200 px-2.5 py-1 text-xs font-medium text-zinc-600 dark:border-white/10 dark:text-zinc-300">
+            {total} connected
+          </span>
+        }
       />
       <StaleBanner isStale={query.isStale} onRefresh={() => void query.refetch()} />
 
@@ -94,39 +100,53 @@ function RepositoriesPage({ orgId }: { orgId: string }) {
         />
       ) : (
         <>
-          <Card>
-            <ul className="divide-y divide-zinc-100 dark:divide-white/[0.06]">
-              {query.data?.items.map((repo) => (
-                <li key={repo.id}>
-                  <Link
-                    href={`/app/repositories/${repo.id}/pull-requests`}
-                    className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 transition hover:bg-zinc-50 dark:hover:bg-white/[0.02]"
-                  >
-                    <div className="min-w-0">
-                      <p className="font-medium">
-                        {repo.full_name}
-                        <span className="ml-2 text-xs font-normal text-zinc-500 dark:text-zinc-400">
-                          {repo.is_private ? "Private" : "Public"}
-                        </span>
-                      </p>
-                      <p className="mt-0.5 text-sm text-zinc-500 dark:text-zinc-400">
-                        default branch {repo.default_branch} · updated {formatDateTime(repo.updated_at)}
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-3 text-sm">
-                      <span className="text-zinc-500 dark:text-zinc-400">
-                        {repo.pull_request_count} pull request{repo.pull_request_count === 1 ? "" : "s"}
-                      </span>
-                      <span className="rounded-md bg-zinc-100 px-2.5 py-0.5 text-xs font-medium text-zinc-600 dark:bg-white/10 dark:text-zinc-300">
-                        {repo.status}
-                      </span>
-                    </div>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </Card>
-          <div className="mt-4 flex items-center justify-between text-sm text-zinc-500 dark:text-zinc-400">
+          <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+            {query.data?.items.map((repo) => (
+              <li key={repo.id}>
+                <Link
+                  href={`/app/repositories/${repo.id}/pull-requests`}
+                  className="group flex h-full flex-col rounded-xl border border-zinc-200 bg-white p-5 transition hover:border-zinc-300 hover:shadow-sm dark:border-white/10 dark:bg-ink-900 dark:hover:border-white/20"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-zinc-100 text-zinc-600 dark:bg-white/[0.06] dark:text-zinc-300">
+                      <I.repo className="h-[18px] w-[18px]" />
+                    </span>
+                    <span className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-600 dark:text-zinc-300">
+                      <span
+                        aria-hidden
+                        className={`h-1.5 w-1.5 rounded-full ${
+                          repo.status === "active"
+                            ? "bg-emerald-500"
+                            : repo.status === "archived"
+                              ? "bg-zinc-400"
+                              : "bg-red-500"
+                        }`}
+                      />
+                      {repo.status}
+                    </span>
+                  </div>
+
+                  <p className="mt-3.5 truncate text-sm font-semibold tracking-tight text-zinc-900 group-hover:underline dark:text-zinc-50">
+                    {repo.full_name}
+                  </p>
+                  <p className="mt-1 truncate font-mono text-xs text-zinc-500 dark:text-zinc-400">
+                    {repo.default_branch} · {repo.is_private ? "Private" : "Public"} · updated{" "}
+                    {relativeTime(repo.updated_at)}
+                  </p>
+
+                  <div className="mt-4 flex items-center justify-between border-t border-zinc-100 pt-3.5 text-xs dark:border-white/[0.06]">
+                    <span className="font-medium text-zinc-700 dark:text-zinc-200">
+                      {repo.pull_request_count} pull request{repo.pull_request_count === 1 ? "" : "s"}
+                    </span>
+                    <span className="text-zinc-400 transition group-hover:text-blue-600 dark:text-zinc-500 dark:group-hover:text-blue-400">
+                      View pull requests →
+                    </span>
+                  </div>
+                </Link>
+              </li>
+            ))}
+          </ul>
+          <div className="mt-5 flex items-center justify-between text-sm text-zinc-500 dark:text-zinc-400">
             <span>
               Page {page} of {pages} · {total} total
             </span>
