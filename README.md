@@ -1,95 +1,114 @@
 # CodeScope
 
-AI-powered GitHub Pull Request Review Engine.
+AI-powered GitHub Pull Request Review Engine. Connect a GitHub App
+installation, sync repositories and pull requests, run AI reviews in a
+background worker, publish findings back to GitHub, and browse everything in
+the dashboard.
 
-## Repository layout (monorepo)
+## Repository layout
 
 ```
 CodeScope/
-├── backend/          # FastAPI app, SQLAlchemy models, Alembic migrations, tests (Python/uv)
-├── docs/             # Project docs (e.g. observability)
-├── frontend/         # Reserved for Next.js/TypeScript/Tailwind (placeholder only for now)
-├── compose.yaml      # Local PostgreSQL (pgvector/pg17) and Redis
+├── backend/          # FastAPI app, SQLAlchemy models, Alembic migrations, worker, tests
+├── frontend/         # Next.js 14 + TypeScript + Tailwind dashboard
+├── docs/             # Audit report, webhook/worker/AI docs, observability
+├── compose.yaml      # PostgreSQL, Redis, api, worker (profile), frontend
 ├── .env.example      # Safe env template (copy to .env locally; never commit .env)
-├── .gitignore
 └── README.md
 ```
 
-## Backend (run from `backend/`)
+## Quick start (Docker Compose)
 
-Prerequisites: Python 3.12+, [uv](https://docs.astral.sh/uv/), and Docker (for Postgres/Redis) if using the local stack.
-
-### Install dependencies
+Prerequisites: Docker with Compose v2.
 
 ```bash
-cd backend
-uv sync
+cp .env.example .env        # then set DASHBOARD_SESSION_SECRET (long random value)
+docker compose up -d postgres redis
+cd backend && uv run alembic upgrade head && cd ..     # or: DATABASE_URL=... alembic upgrade head
+docker compose up -d api frontend
 ```
 
-### Environment variables
+- Frontend: http://localhost:3000
+- API health: http://localhost:8000/health and /health/ready
 
-Create a local `.env` in the repo root (or set env vars in your shell). Required settings include database and Redis URLs used by the app and Alembic (see `backend/src/codescope/config.py` / `.env.example`). Do not commit secrets.
+Create an account at http://localhost:3000/register (registration creates a
+personal organization where you are OWNER). Then install the CodeScope
+GitHub App on your account/org, open **Settings**, enter the GitHub
+installation ID (from github.com/settings/installations/<ID>), press
+**Connect**, then **Sync repositories**.
 
-Typical local values (match `compose.yaml` defaults/ports):
+The webhook worker processes GitHub webhook receipts (PR ingestion, AI
+review, publishing). Start it after setting the GitHub App and AI variables
+in `.env`:
+
+```bash
+docker compose --profile worker up -d worker
+```
+
+## Local development (without Docker services for api/frontend)
+
+```bash
+docker compose up -d postgres redis       # PostgreSQL :5433, Redis :6380
+cd backend && uv sync && uv run alembic upgrade head
+uv run uvicorn codescope.api.app:app --reload --port 8000   # terminal 1
+uv run codescope-webhook-worker                            # terminal 2 (optional)
+cd ../frontend && npm install && npm run dev               # terminal 3, http://localhost:3000
+```
+
+Local shell values (host ports differ from Compose service ports):
 
 ```bash
 export DATABASE_URL="postgresql+asyncpg://codescope:changeme@localhost:5433/codescope"
 export REDIS_URL="redis://localhost:6380/0"
-export CODESCOPE_ENVIRONMENT="development"
 ```
 
-### Start PostgreSQL and Redis (repo root)
+Only set these host-port values outside Docker. Inside Compose the service
+names `postgres`/`redis` are used automatically.
 
-```bash
-docker compose up -d postgres redis
-```
+## Environment variables
 
-Services: Postgres on host `5433` (container `5432`), Redis on host `6380` (container `6379`). Data is persisted in named Docker volumes.
+See `.env.example` for the full template. Key groups:
 
-### Run FastAPI (development)
+| Area | Variables |
+|---|---|
+| Core | `DATABASE_URL`, `REDIS_URL`, `ENVIRONMENT`, `LOG_LEVEL` |
+| Dashboard auth | `DASHBOARD_SESSION_SECRET` (required for login/register), `DASHBOARD_COOKIE_SECURE`, `DASHBOARD_SESSION_TTL_SECONDS` |
+| GitHub App | `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY`, `GITHUB_WEBHOOK_SECRET` |
+| Worker | `WEBHOOK_WORKER_ENABLED`, poll/batch/retry settings |
+| AI review | `AI_REVIEW_ENABLED`, `AI_PROVIDER`, `AI_MODEL`, `AI_API_KEY`, `AI_API_BASE_URL`, timeouts/retries |
+| Publishing | `GITHUB_REVIEW_PUBLISHING_ENABLED`, comment/summary limits |
+| Frontend | `NEXT_PUBLIC_API_BASE_URL` (browser-visible API URL, default `http://localhost:8000`) |
 
-From `backend/`:
+Never commit `.env`, private keys, or API keys. For production set
+`ENVIRONMENT=production`, use real secrets, serve the frontend and API over
+HTTPS, and point `NEXT_PUBLIC_API_BASE_URL` at the public API URL (rebuild
+the frontend image after changing it, since it is baked in at build time).
 
-```bash
-cd backend
-uv sync
-uv run uvicorn codescope.api.app:app --reload --host 0.0.0.0 --port 8000
-```
-
-Health endpoints (examples): `GET /health`, `GET /health/live`, `GET /health/ready`.
-
-### Alembic migrations (from `backend/`)
-
-```bash
-cd backend
-uv run alembic upgrade head
-uv run alembic current
-uv run alembic heads
-```
-
-To create a new migration after model changes:
-
-```bash
-cd backend
-uv run alembic revision --autogenerate -m "describe_change"
-```
-
-### Run tests (from `backend/`)
-
-PostgreSQL-backed integration tests require a reachable Postgres (e.g. via `docker compose up -d postgres`) and `TEST_DATABASE_URL` (or `DATABASE_URL` depending on fixture configuration):
+## Tests
 
 ```bash
 cd backend
 uv sync
-export TEST_DATABASE_URL="postgresql+asyncpg://codescope:changeme@localhost:5433/codescope"
-uv run pytest -q
+DATABASE_URL="postgresql+asyncpg://codescope:changeme@localhost:5433/codescope" \
+REDIS_URL="redis://localhost:6380/0" \
+uv run pytest -q            # unit tests run on SQLite; integration tests need PostgreSQL
+
+cd ../frontend
+npm run typecheck && npm run lint && npm test
 ```
 
-## Frontend
+## Docs
 
-`frontend/` is reserved for a future Next.js + TypeScript + Tailwind app. Only `frontend/README.md` is present today.
+- `docs/task6-audit.md` — repository audit: what is implemented, partial,
+  demo-only, missing, and production blockers.
+- `docs/github-webhooks.md` — webhook receipt lifecycle, worker, AI review,
+  and publishing behavior.
+- `docs/github-app-authentication.md`, `docs/github-installation-sync.md` —
+  GitHub App token and installation sync details.
 
 ## Notes
 
-- Do not commit `.env`, `.kiro/settings/mcp.json`, local agent dirs, or generated caches. See `.gitignore`.
-- Docker Compose is defined at the repository root (`compose.yaml`).
+- Demo seed (`backend/scripts/seed_demo_data.py`) creates a clearly labelled
+  local demo account. It is a fixture, not real GitHub data.
+- AI review and GitHub publishing are disabled by default flags; enable them
+  only after configuring provider/GitHub credentials.
