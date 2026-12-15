@@ -55,6 +55,15 @@ export interface InstallationsResponse {
   items: Installation[];
 }
 
+export interface SyncReport {
+  created: number;
+  updated: number;
+  unchanged: number;
+  deactivated: number;
+  reactivated: number;
+  github_ids: number[];
+}
+
 export interface RepositorySummary {
   id: string;
   name: string;

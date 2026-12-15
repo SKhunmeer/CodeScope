@@ -10,6 +10,7 @@
  */
 
 import type {
+  Installation,
   InstallationsResponse,
   MeResponse,
   Overview,
@@ -19,6 +20,7 @@ import type {
   PullRequestListResponse,
   RepositorySummary,
   ReviewDetailResponse,
+  SyncReport,
 } from "./types";
 
 const BASE_URL =
@@ -156,6 +158,22 @@ export const api = {
 
   installations(orgId: string): Promise<InstallationsResponse> {
     return request(`/api/v1/organizations/${orgId}/installations`);
+  },
+
+  associateInstallation(orgId: string, githubInstallationId: number): Promise<Installation> {
+    return request(
+      `/api/v1/organizations/${orgId}/installations`,
+      { method: "POST", body: JSON.stringify({ github_installation_id: githubInstallationId }) },
+      { csrf: true },
+    );
+  },
+
+  syncInstallation(orgId: string, installationRowId: string): Promise<SyncReport> {
+    return request(
+      `/api/v1/organizations/${orgId}/installations/${installationRowId}/sync`,
+      { method: "POST" },
+      { csrf: true },
+    );
   },
 
   repositories(

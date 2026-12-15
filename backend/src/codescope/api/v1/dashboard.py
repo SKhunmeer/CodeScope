@@ -12,11 +12,18 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from codescope.api.v1.auth import get_current_user, require_org
+from codescope.api.v1.auth import CSRF_COOKIE, CSRF_HEADER, get_current_user, require_org
+from codescope.auth.context import Permission, require_permission
+from codescope.auth.errors import (
+    AuthenticationRequiredError,
+    InactiveAccountError,
+    MembershipNotFoundError,
+)
 from codescope.infrastructure.database.engine import get_async_session
 from codescope.infrastructure.database.models import (
     GitHubInstallation,
@@ -27,6 +34,24 @@ from codescope.infrastructure.database.models import (
     ReviewFinding,
     User,
 )
+from codescope.integrations.github_app.errors import (
+    GitHubAppConfigError,
+    GitHubAppError,
+    GitHubAuthError,
+    GitHubInstallationNotFoundError,
+    GitHubRateLimitError,
+)
+from codescope.services.dashboard_auth import csrf_matches
+from codescope.services.github_installations import GitHubInstallationService
+from codescope.services.github_repo_sync import RepositorySyncService
+from codescope.services.github_sync_errors import (
+    InstallationAlreadyClaimedError,
+    InstallationIdentityMismatchError,
+    InstallationNotActiveError,
+    InstallationNotFoundForLifecycleError,
+    RepositoryOwnershipConflictError,
+)
+from codescope.services.tenant_context import resolve_tenant_context
 
 router = APIRouter(prefix="/api/v1/organizations", tags=["dashboard"])
 
@@ -461,6 +486,140 @@ async def publications(
         "total": total,
         "limit": limit,
         "offset": offset,
+    }
+
+
+# -- GitHub installation management (owner/admin, CSRF-protected) ---------
+
+
+class AssociateInstallationRequest(BaseModel):
+    github_installation_id: int = Field(gt=0)
+
+
+def _require_csrf(request: Request) -> None:
+    if not csrf_matches(request.cookies.get(CSRF_COOKIE), request.headers.get(CSRF_HEADER)):
+        raise HTTPException(status_code=403, detail="Invalid CSRF token")
+
+
+async def _install_manage_ctx(request: Request, session: AsyncSession, user: User, org_id: uuid.UUID):
+    try:
+        ctx = await resolve_tenant_context(session, user_id=user.id, organization_id=org_id)
+    except AuthenticationRequiredError:
+        raise HTTPException(status_code=401, detail="Not authenticated") from None
+    except (MembershipNotFoundError, InactiveAccountError):
+        raise HTTPException(status_code=403, detail="No access to this organization") from None
+    try:
+        require_permission(ctx, Permission.INSTALL_MANAGE)
+    except PermissionError:
+        raise HTTPException(status_code=403, detail="Only organization owners and admins can manage installations") from None
+    return ctx
+
+
+def _github_services(request: Request) -> tuple[GitHubInstallationService, RepositorySyncService]:
+    install_service = getattr(request.app.state, "github_installation_service", None)
+    sync_service = getattr(request.app.state, "github_repository_sync_service", None)
+    if install_service is not None and sync_service is not None:
+        return install_service, sync_service
+    settings = request.app.state.settings
+    if not settings.github_app_id or not settings.github_app_private_key:
+        raise HTTPException(status_code=503, detail="GitHub App is not configured on the server")
+    from codescope.integrations.github_app.cache import get_installation_token_cache
+    from codescope.integrations.github_app.service import GitHubAppTokenService
+
+    token_service = GitHubAppTokenService.from_settings(settings, get_installation_token_cache())
+    install_service = GitHubInstallationService(token_service)
+    return install_service, RepositorySyncService(token_service, install_service)
+
+
+def _map_github_error(exc: Exception) -> HTTPException:
+    if isinstance(exc, InstallationAlreadyClaimedError):
+        return HTTPException(status_code=409, detail="This GitHub installation is already connected to another organization")
+    if isinstance(exc, RepositoryOwnershipConflictError):
+        return HTTPException(status_code=409, detail="A repository from this installation belongs to another organization")
+    if isinstance(exc, InstallationNotFoundForLifecycleError):
+        return HTTPException(status_code=404, detail="Installation not found in this organization")
+    if isinstance(exc, InstallationNotActiveError):
+        return HTTPException(status_code=409, detail="GitHub installation is not active")
+    if isinstance(exc, InstallationIdentityMismatchError):
+        return HTTPException(status_code=422, detail="GitHub installation identity does not match")
+    if isinstance(exc, PermissionError):
+        return HTTPException(status_code=403, detail="Permission denied for this organization")
+    if isinstance(exc, GitHubAppConfigError):
+        return HTTPException(status_code=503, detail="GitHub App is not configured on the server")
+    if isinstance(exc, GitHubInstallationNotFoundError):
+        return HTTPException(status_code=404, detail="GitHub installation not found")
+    if isinstance(exc, GitHubRateLimitError):
+        return HTTPException(status_code=503, detail="GitHub API rate limit exceeded; try again later")
+    if isinstance(exc, GitHubAuthError):
+        return HTTPException(status_code=502, detail="GitHub rejected the server credentials; check the GitHub App configuration")
+    if isinstance(exc, GitHubAppError):
+        return HTTPException(status_code=502, detail="GitHub request failed; try again")
+    if isinstance(exc, ValueError):
+        return HTTPException(status_code=422, detail="Invalid installation request")
+    raise exc
+
+
+def _installation_shape(row: GitHubInstallation) -> dict:
+    return {
+        "id": str(row.id),
+        "github_installation_id": row.github_installation_id,
+        "account_login": row.account_login,
+        "account_type": row.account_type,
+        "status": row.installation_status,
+    }
+
+
+@router.post("/{org_id}/installations")
+async def associate_installation(
+    org_id: uuid.UUID,
+    body: AssociateInstallationRequest,
+    request: Request,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_async_session),
+) -> dict:
+    _require_csrf(request)
+    ctx = await _install_manage_ctx(request, session, user, org_id)
+    install_service, _ = _github_services(request)
+    try:
+        row = await install_service.associate_installation(
+            session, ctx=ctx, github_installation_id=body.github_installation_id
+        )
+        await session.commit()
+    except Exception as exc:
+        await session.rollback()
+        raise _map_github_error(exc) from None
+    return _installation_shape(row)
+
+
+@router.post("/{org_id}/installations/{installation_row_id}/sync")
+async def sync_installation(
+    org_id: uuid.UUID,
+    installation_row_id: uuid.UUID,
+    request: Request,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_async_session),
+) -> dict:
+    _require_csrf(request)
+    await _install_manage_ctx(request, session, user, org_id)
+    row = await session.get(GitHubInstallation, installation_row_id)
+    if row is None or row.organization_id != org_id:
+        raise HTTPException(status_code=404, detail="Installation not found in this organization")
+    _, sync_service = _github_services(request)
+    try:
+        report = await sync_service.sync_installation_repositories(
+            session, organization_id=org_id, installation_row_id=row.id
+        )
+        await session.commit()
+    except Exception as exc:
+        await session.rollback()
+        raise _map_github_error(exc) from None
+    return {
+        "created": report.created,
+        "updated": report.updated,
+        "unchanged": report.unchanged,
+        "deactivated": report.deactivated,
+        "reactivated": report.reactivated,
+        "github_ids": report.github_ids,
     }
 
 

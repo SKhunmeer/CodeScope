@@ -1,7 +1,8 @@
 "use client";
 
+import { useState, type FormEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import { RequireAuth } from "@/components/Protected";
 import {
   EmptyState,
@@ -25,6 +26,52 @@ function GitHubPage({ orgId }: { orgId: string }) {
   const loading = installs.isPending || repos.isPending;
   const error = installs.error ?? repos.error;
   const activeInstalls = (installs.data?.items ?? []).filter((i) => i.status === "active").length;
+
+  const [installId, setInstallId] = useState("");
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [actionNotice, setActionNotice] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [connecting, setConnecting] = useState(false);
+
+  async function onConnect(event: FormEvent) {
+    event.preventDefault();
+    setActionError(null);
+    setActionNotice(null);
+    const id = Number(installId.trim());
+    if (!Number.isInteger(id) || id <= 0) {
+      setActionError("Enter a positive GitHub installation ID.");
+      return;
+    }
+    setConnecting(true);
+    try {
+      const row = await api.associateInstallation(orgId, id);
+      setInstallId("");
+      setActionNotice(`Connected installation #${row.github_installation_id} (${row.account_login}). Now sync its repositories.`);
+      await installs.refetch();
+    } catch (err) {
+      setActionError(err instanceof ApiError ? err.message : "Connecting the installation failed. Please try again.");
+    } finally {
+      setConnecting(false);
+    }
+  }
+
+  async function onSync(installationRowId: string) {
+    setActionError(null);
+    setActionNotice(null);
+    setBusyId(installationRowId);
+    try {
+      const report = await api.syncInstallation(orgId, installationRowId);
+      setActionNotice(
+        `Sync complete: ${report.created} created, ${report.updated} updated, ${report.unchanged} unchanged, ${report.deactivated} deactivated.`,
+      );
+      await installs.refetch();
+      await repos.refetch();
+    } catch (err) {
+      setActionError(err instanceof ApiError ? err.message : "Repository sync failed. Please try again.");
+    } finally {
+      setBusyId(null);
+    }
+  }
 
   return (
     <>
@@ -90,7 +137,34 @@ function GitHubPage({ orgId }: { orgId: string }) {
               </h2>
               <p className="mb-3 text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
                 The account that granted CodeScope access. Install or remove the app on GitHub.
+                Already installed it? Enter the installation ID from the GitHub app settings URL
+                (github.com/settings/installations/&lt;ID&gt;) to connect it here. Only organization
+                owners and admins can connect installations.
               </p>
+              <form onSubmit={onConnect} className="mb-4 flex gap-2">
+                <label htmlFor="install-id" className="sr-only">GitHub installation ID</label>
+                <input
+                  id="install-id"
+                  inputMode="numeric"
+                  value={installId}
+                  onChange={(e) => setInstallId(e.target.value)}
+                  placeholder="GitHub installation ID"
+                  className="w-full min-w-0 rounded-md border border-zinc-200 bg-white px-3 py-2 text-sm text-zinc-900 outline-none transition placeholder:text-zinc-400 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 dark:border-white/10 dark:bg-white/[0.03] dark:text-zinc-100"
+                />
+                <button
+                  type="submit"
+                  disabled={connecting}
+                  className="shrink-0 rounded-md bg-zinc-900 px-4 py-2 text-sm font-medium text-white transition hover:bg-zinc-700 disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-white"
+                >
+                  {connecting ? "Connecting…" : "Connect"}
+                </button>
+              </form>
+              {actionError ? (
+                <p role="alert" className="mb-4 text-sm font-medium text-red-600 dark:text-red-400">{actionError}</p>
+              ) : null}
+              {actionNotice ? (
+                <p role="status" className="mb-4 text-sm text-emerald-700 dark:text-emerald-400">{actionNotice}</p>
+              ) : null}
               {(installs.data?.items.length ?? 0) === 0 ? (
                 <EmptyState
                   title="No GitHub App installation yet"
@@ -121,6 +195,14 @@ function GitHubPage({ orgId }: { orgId: string }) {
                           />
                           {inst.status}
                         </span>
+                        <button
+                          type="button"
+                          disabled={busyId === inst.id || inst.status !== "active"}
+                          onClick={() => void onSync(inst.id)}
+                          className="rounded-md border border-zinc-200 px-3 py-1.5 text-xs font-medium text-zinc-700 transition hover:bg-zinc-50 disabled:opacity-50 dark:border-white/10 dark:text-zinc-200 dark:hover:bg-white/[0.04]"
+                        >
+                          {busyId === inst.id ? "Syncing…" : "Sync repositories"}
+                        </button>
                       </li>
                     ))}
                   </ul>
@@ -163,8 +245,8 @@ function GitHubPage({ orgId }: { orgId: string }) {
               )}
               <p className="mt-3 text-xs leading-relaxed text-zinc-400 dark:text-zinc-500">
                 Showing {repos.data?.items.length ?? 0} of {repos.data?.total ?? 0} active repositories.
-                Installation and sync happen on GitHub and in the backend worker; this page only reads
-                confirmed state.
+                Repository sync runs on the backend when you press Sync repositories, and again automatically
+                when GitHub reports installation repository changes.
               </p>
             </section>
           </div>
