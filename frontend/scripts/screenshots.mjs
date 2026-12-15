@@ -79,7 +79,7 @@ async function main() {
 
   // 6) Pull Requests workspace page.
   await page.goto(`${BASE}/app/pull-requests`, { waitUntil: "networkidle2" });
-  await waitForText(page, "most recent pull requests");
+  await waitForText(page, "grouped by state");
   await sleep(800);
   await page.screenshot({ path: `${OUT}06-pull-requests.png`, fullPage: true });
 
@@ -97,8 +97,8 @@ async function main() {
   await sleep(800);
   await page.screenshot({ path: `${OUT}07-ai-review-detail.png`, fullPage: true });
 
-  // 8) Activity (publications).
-  await page.goto(`${BASE}/app/activity`, { waitUntil: "networkidle2" });
+  // 8) Review History (publications; /app/activity redirects here).
+  await page.goto(`${BASE}/app/history`, { waitUntil: "networkidle2" });
   await waitForText(page, "publication attempt");
   await sleep(800);
   await page.screenshot({ path: `${OUT}08-activity.png`, fullPage: true });
@@ -108,6 +108,12 @@ async function main() {
   await waitForText(page, "GitHub App installations");
   await sleep(800);
   await page.screenshot({ path: `${OUT}09-settings.png`, fullPage: true });
+
+  // 9b) Analytics.
+  await page.goto(`${BASE}/app/analytics`, { waitUntil: "networkidle2" });
+  await waitForText(page, "Real counts from the backend");
+  await sleep(800);
+  await page.screenshot({ path: `${OUT}09b-analytics.png`, fullPage: true });
 
   // 10) Light theme overview (toggle from dark default).
   await page.goto(`${BASE}/app`, { waitUntil: "networkidle2" });
@@ -129,6 +135,15 @@ async function main() {
   await waitForText(page, "Recent pull requests");
   await sleep(600);
   await page.screenshot({ path: `${OUT}12-overview-mobile.png`, fullPage: true });
+
+  // 13) Collapsed sidebar (icons only) on desktop.
+  await page.setViewport({ width: 1440, height: 900 });
+  await page.goto(`${BASE}/app`, { waitUntil: "networkidle2" });
+  await waitForText(page, "Recent pull requests");
+  await page.click('button[aria-label="Collapse sidebar"]');
+  await sleep(600);
+  await page.screenshot({ path: `${OUT}13-overview-collapsed.png`, fullPage: true });
+  await page.click('button[aria-label="Expand sidebar"]');
 
   console.log("console/page errors:", errors.length ? errors : "(none)");
   await browser.close();

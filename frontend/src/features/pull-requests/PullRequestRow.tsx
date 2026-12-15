@@ -3,7 +3,7 @@ import type { PullRequestSummary } from "@/lib/types";
 import {
   PublicationBadge,
   ReviewStatusBadge,
-  formatDateShort,
+  relativeTime,
   shortSha,
 } from "@/components/ui";
 
@@ -57,7 +57,7 @@ export function PullRequestRow({
               {shortSha(pr.head_sha)}
             </p>
             <p className="mt-0.5 text-xs text-zinc-400 dark:text-zinc-500">
-              {formatDateShort(pr.updated_at)}
+              {relativeTime(pr.updated_at)}
             </p>
           </div>
         </div>

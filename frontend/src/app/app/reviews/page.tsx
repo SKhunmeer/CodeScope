@@ -32,7 +32,7 @@ function RecentReviews({ orgId }: { orgId: string }) {
   if (query.isError)
     return (
       <>
-        <PageHeader title="Reviews" eyebrow="Workspace" />
+        <PageHeader title="AI Reviews" eyebrow="AI Reviews" />
         <ErrorState error={query.error} onRetry={() => void query.refetch()} />
       </>
     );
@@ -42,9 +42,9 @@ function RecentReviews({ orgId }: { orgId: string }) {
   return (
     <>
       <PageHeader
-        title="Reviews"
-        eyebrow="Workspace"
-        description="Recent pull requests with an AI review. Open a review for findings, evidence, and publication state."
+        title="AI Reviews"
+        eyebrow="AI Reviews"
+        description="Recent pull requests with an AI review. Open a review for findings, evidence, suggested fixes, and publication state."
       />
       <StaleBanner isStale={query.isStale} onRefresh={() => void query.refetch()} />
       {reviewed.length === 0 ? (

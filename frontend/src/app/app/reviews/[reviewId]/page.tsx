@@ -23,11 +23,11 @@ import { PublicationCard } from "@/features/reviews/PublicationCard";
 
 const SEVERITY_ORDER = ["critical", "high", "medium", "low", "info"] as const;
 
-function MetaItem({ label, children }: { label: string; children: React.ReactNode }) {
+function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div>
-      <dt className="text-xs text-zinc-400 dark:text-zinc-500">{label}</dt>
-      <dd className="mt-0.5 text-sm font-medium text-zinc-800 dark:text-zinc-100">{children}</dd>
+    <div className="flex items-baseline justify-between gap-4 py-1.5 text-sm">
+      <dt className="shrink-0 text-zinc-500 dark:text-zinc-400">{label}</dt>
+      <dd className="text-right font-medium text-zinc-800 dark:text-zinc-100">{children}</dd>
     </div>
   );
 }
@@ -61,7 +61,7 @@ function ReviewPage({ orgId, reviewId }: { orgId: string; reviewId: string }) {
   if (query.isError)
     return (
       <>
-        <PageHeader title="AI review" eyebrow="Review" />
+        <PageHeader title="AI review" eyebrow="AI Reviews" />
         <ErrorState error={query.error} onRetry={() => void query.refetch()} />
       </>
     );
@@ -72,7 +72,7 @@ function ReviewPage({ orgId, reviewId }: { orgId: string; reviewId: string }) {
     <>
       <PageHeader
         title={`PR #${review.pr_number ?? "?"} — AI review`}
-        eyebrow="Review"
+        eyebrow="AI Reviews"
         description={review.repository_full_name ?? undefined}
         actions={
           <Link
@@ -85,74 +85,39 @@ function ReviewPage({ orgId, reviewId }: { orgId: string; reviewId: string }) {
       />
       <StaleBanner isStale={query.isStale} onRefresh={() => void query.refetch()} />
 
-      <Panel className="px-4 py-4 sm:px-5">
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <ReviewStatusBadge status={review.status} />
-          <PublicationBadge status={publication?.status} />
-          {review.is_current_head ? (
-            <span className="text-xs text-zinc-400 dark:text-zinc-500">on current head</span>
-          ) : (
-            <span className="text-xs text-amber-600 dark:text-amber-400">
-              reviewed an older commit
-            </span>
-          )}
-          <span className="ml-auto font-mono text-xs text-zinc-400 dark:text-zinc-500">
-            {shortSha(review.reviewed_commit_sha)}
-          </span>
-        </div>
+      {/* Split review view (Graphite-style): findings left, summary panel right */}
+      <div className="grid items-start gap-6 lg:grid-cols-[1fr_320px]">
+        <section aria-labelledby="findings-heading" className="min-w-0">
+          <Panel className="mb-4 px-4 py-4 sm:px-5">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+              <ReviewStatusBadge status={review.status} />
+              <PublicationBadge status={publication?.status} />
+              {review.is_current_head ? (
+                <span className="text-xs text-zinc-400 dark:text-zinc-500">on current head</span>
+              ) : (
+                <span className="text-xs text-amber-600 dark:text-amber-400">reviewed an older commit</span>
+              )}
+              <span className="ml-auto font-mono text-xs text-zinc-400 dark:text-zinc-500">{shortSha(review.reviewed_commit_sha)}</span>
+            </div>
+            {review.summary ? (
+              <p className="mt-3.5 whitespace-pre-wrap text-[15px] leading-relaxed text-zinc-800 dark:text-zinc-200">{review.summary}</p>
+            ) : null}
+            {review.failure_reason ? (
+              <p className="mt-3.5 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-500/20 dark:bg-red-950/20 dark:text-red-300">
+                Failure reason: {review.failure_reason}
+              </p>
+            ) : null}
+          </Panel>
 
-        {review.summary ? (
-          <p className="mt-4 whitespace-pre-wrap text-[15px] leading-relaxed text-zinc-800 dark:text-zinc-200">
-            {review.summary}
-          </p>
-        ) : null}
-        {review.failure_reason ? (
-          <p className="mt-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-500/20 dark:bg-red-950/20 dark:text-red-300">
-            Failure reason: {review.failure_reason}
-          </p>
-        ) : null}
-
-        <dl className="mt-5 grid grid-cols-2 gap-x-6 gap-y-4 border-t border-zinc-100 pt-4 dark:border-white/[0.06] sm:grid-cols-3">
-          <MetaItem label="Provider / model">
-            {review.provider_name} · {review.model_name}
-          </MetaItem>
-          <MetaItem label="Prompt version">{review.prompt_version}</MetaItem>
-          <MetaItem label="Findings">{review.finding_count}</MetaItem>
-          <MetaItem label="Files reviewed / skipped">
-            {review.files_reviewed} / {review.files_skipped}
-          </MetaItem>
-          <MetaItem label="Reviewed at">{formatDateTime(review.reviewed_at)}</MetaItem>
-          <MetaItem label="Commit">
-            <span className="font-mono text-[13px]">{shortSha(review.reviewed_commit_sha)}</span>
-          </MetaItem>
-        </dl>
-        <p className="mt-4 text-xs leading-relaxed text-zinc-400 dark:text-zinc-500">
-          Findings cover only the files sent to the model. A finding with no line range is
-          file-level and cannot be posted as an inline comment.
-        </p>
-      </Panel>
-
-      <div className="mt-6 grid items-start gap-6 lg:grid-cols-[1fr_300px]">
-        <section aria-labelledby="findings-heading">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-            <h2 id="findings-heading" className="text-sm font-semibold tracking-tight">
-              Findings ({visible.length})
-            </h2>
-            <div
-              className="flex flex-wrap items-center gap-1.5"
-              role="tablist"
-              aria-label="Filter findings by severity"
-            >
+            <h2 id="findings-heading" className="text-sm font-semibold tracking-tight">Findings ({visible.length})</h2>
+            <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Filter findings by severity">
               <button
                 type="button"
                 role="tab"
                 aria-selected={severityFilter === "all"}
                 onClick={() => setSeverityFilter("all")}
-                className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
-                  severityFilter === "all"
-                    ? "bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900"
-                    : "text-zinc-600 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-white/[0.04]"
-                }`}
+                className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${severityFilter === "all" ? "bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900" : "text-zinc-600 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-white/[0.04]"}`}
               >
                 All ({query.data.findings.length})
               </button>
@@ -163,38 +128,45 @@ function ReviewPage({ orgId, reviewId }: { orgId: string; reviewId: string }) {
                   role="tab"
                   aria-selected={severityFilter === severity}
                   onClick={() => setSeverityFilter(severity)}
-                  className={`rounded-md px-2 py-1 transition ${
-                    severityFilter === severity
-                      ? "bg-zinc-100 ring-1 ring-zinc-300 dark:bg-white/10 dark:ring-white/20"
-                      : "hover:bg-zinc-100 dark:hover:bg-white/[0.04]"
-                  }`}
+                  className={`rounded-md px-2 py-1 transition ${severityFilter === severity ? "bg-zinc-100 ring-1 ring-zinc-300 dark:bg-white/10 dark:ring-white/20" : "hover:bg-zinc-100 dark:hover:bg-white/[0.04]"}`}
                 >
                   <SeverityBadge severity={severity} />
-                  <span className="ml-1 text-xs text-zinc-400 dark:text-zinc-500">
-                    {counts.get(severity)}
-                  </span>
+                  <span className="ml-1 text-xs text-zinc-400 dark:text-zinc-500">{counts.get(severity)}</span>
                 </button>
               ))}
             </div>
           </div>
 
           {visible.length === 0 ? (
-            <Panel className="border-dashed px-5 py-10 text-center text-sm text-zinc-500 dark:text-zinc-400">
-              No findings at this severity.
-            </Panel>
+            <Panel className="border-dashed px-5 py-10 text-center text-sm text-zinc-500 dark:text-zinc-400">No findings at this severity.</Panel>
           ) : (
-            <Panel>
-              <div className="divide-y divide-zinc-100 dark:divide-white/[0.06]">
-                {visible.map((finding) => (
-                  <FindingCard key={finding.id} finding={finding} />
-                ))}
-              </div>
-            </Panel>
+            <div className="space-y-3.5">
+              {visible.map((finding) => (
+                <FindingCard key={finding.id} finding={finding} />
+              ))}
+            </div>
           )}
         </section>
 
-        <aside className="space-y-6 lg:sticky lg:top-6">
+        <aside className="space-y-4 lg:sticky lg:top-6">
+          <Panel className="px-4 py-3">
+            <h2 className="text-sm font-semibold tracking-tight">Review details</h2>
+            <dl className="mt-2 divide-y divide-zinc-100 dark:divide-white/[0.06]">
+              <Row label="Provider / model">{review.provider_name} · {review.model_name}</Row>
+              <Row label="Prompt version">{review.prompt_version}</Row>
+              <Row label="Findings">{review.finding_count}</Row>
+              <Row label="Files reviewed / skipped">{review.files_reviewed} / {review.files_skipped}</Row>
+              <Row label="Reviewed at">{formatDateTime(review.reviewed_at)}</Row>
+              <Row label="Commit"><span className="font-mono text-[13px]">{shortSha(review.reviewed_commit_sha)}</span></Row>
+            </dl>
+            <p className="mt-3 border-t border-zinc-100 pt-3 text-xs leading-relaxed text-zinc-400 dark:border-white/[0.06] dark:text-zinc-500">
+              Findings cover only the files sent to the model. A finding with no line range is file-level and cannot be posted as an inline comment.
+            </p>
+          </Panel>
           <PublicationCard publication={publication} />
+          <Link href="/app/history" className="block text-center text-xs font-medium text-blue-600 hover:underline dark:text-blue-400">
+            See this review in Review History →
+          </Link>
         </aside>
       </div>
     </>

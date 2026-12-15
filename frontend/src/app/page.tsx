@@ -16,7 +16,7 @@ const steps = [
   {
     n: "03",
     title: "Publish with confirmation",
-    body: "Reviews publish to GitHub only through the backend worker. State shows pending, published, partially published, or failed — never a guess.",
+    body: "Reviews publish to GitHub only through the backend worker. Landing, Review History, and Analytics always show the confirmed state — never a guess.",
   },
 ];
 

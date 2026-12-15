@@ -8,7 +8,8 @@ const nextConfig = {
       { source: "/repositories/:repoId/pull-requests", destination: "/app/repositories/:repoId/pull-requests", permanent: false },
       { source: "/pull-requests/:prId", destination: "/app/pull-requests/:prId", permanent: false },
       { source: "/reviews/:reviewId", destination: "/app/reviews/:reviewId", permanent: false },
-      { source: "/publications", destination: "/app/activity", permanent: false },
+      { source: "/publications", destination: "/app/history", permanent: false },
+      { source: "/activity", destination: "/app/history", permanent: false },
       { source: "/github", destination: "/app/settings", permanent: false },
     ];
   },
