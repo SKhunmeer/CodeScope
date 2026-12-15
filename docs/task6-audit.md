@@ -108,5 +108,72 @@ plus full test-suite runs. No code was changed for this audit.
 - Fresh-database Alembic upgrade to head: passed.
 - `/health`: ok. `/health/ready`: degraded (pgvector extension missing only).
 
-Final verification numbers from the Task 6 closing runs are appended in the
-closing commit of this task.
+## Task 6 changes made after this audit
+
+- `ba51765` docs + registration: `POST /api/v1/auth/register` creates a user,
+  a personal organization, and an OWNER membership, then logs in (same
+  scrypt/session/CSRF machinery and 503 fail-closed behavior as login).
+  Frontend: `/register` page mirroring the login design, sign-up link on
+  login, `api.register` + `auth.register`.
+- `6b40352` GitHub endpoints: `POST /{org_id}/installations` (associate) and
+  `POST /{org_id}/installations/{row_id}/sync` — authenticated, tenant
+  context resolved from the database, `INSTALL_MANAGE` required (OWNER/ADMIN),
+  CSRF enforced, 503 when the GitHub App is unconfigured. Settings page gains
+  a connect form and per-installation **Sync repositories** button showing the
+  real sync report counts.
+- `1ef5452` production config: pgvector migration `c3d4e5f6a7b8` (fixes
+  degraded readiness on fresh databases), backend/frontend Dockerfiles,
+  Compose `api` + `frontend` services and a profile-gated `worker`,
+  `.env.example` dashboard-auth section, README rewritten with accurate
+  run steps (the old README called the frontend a placeholder).
+
+## Final verification results (observed this session)
+
+- Backend: `pytest tests/unit tests/integration` with PostgreSQL —
+  **370 passed**, 1 warning (Starlette deprecation). Includes 8 new tests
+  (4 registration, 4 installation endpoints) using fake GitHub services.
+- Backend compile: `compileall` clean. No ruff configured/installed in the
+  venv, so no linter run was claimed.
+- Frontend: production `next build` passed (dev server stopped first, fresh
+  `.next`), `tsc --noEmit` clean, `next lint` clean, vitest **8 passed**.
+- Migrations: fresh database upgraded to single head `c3d4e5f6a7b8`;
+  `pg_extension` contains `vector`. Local database migrated the same way.
+- Docker: `docker compose config` valid; `api` and `frontend` images build;
+  `api` container started and reported healthy; `/health` ok and
+  `/health/ready` ok (database, pgvector, redis). Containers stopped after
+  the check; the existing host dev servers (:8000 screen `codescope-be`,
+  :3000 screen `codescope-fe`) were restarted and respond 200.
+- Secrets: no `.env`, `.env.local`, keys, or `.pem` files tracked by git;
+  working tree clean before push.
+
+## Mocked vs live verification
+
+- **Mocked/faked:** all GitHub App calls (installation lookup, repository
+  listing, token mint) via fake clients/stub token service in tests; all AI
+  provider calls via fake providers. No live GitHub or AI request was made:
+  local `.env` has no GitHub App credentials, webhook secret, AI key, or
+  dashboard session secret, so those paths fail closed with honest errors.
+- **Real:** PostgreSQL/Redis-backed integration tests, fresh-database
+  migrations, Docker image builds, container health/readiness, frontend
+  production build, and the full HTTP auth/dashboard surface via TestClient.
+
+## Required environment variables (names only)
+
+Core: `DATABASE_URL`, `REDIS_URL`. Dashboard auth:
+`DASHBOARD_SESSION_SECRET`. GitHub App: `GITHUB_APP_ID`,
+`GITHUB_APP_PRIVATE_KEY`, `GITHUB_WEBHOOK_SECRET`. AI:
+`AI_REVIEW_ENABLED`, `AI_PROVIDER`, `AI_MODEL`, `AI_API_KEY`. Publishing:
+`GITHUB_REVIEW_PUBLISHING_ENABLED`. Worker: `WEBHOOK_WORKER_ENABLED`.
+Full annotated list in `.env.example`.
+
+## Remaining blockers / gaps
+
+- Live end-to-end (real GitHub App install → webhook → AI review → published
+  review) still needs real GitHub App + AI provider credentials; the code
+  paths are tested with fakes only.
+- Email verification, password reset, member invite/management UI, and rate
+  limiting are not built.
+- Legacy `X-User-Id` header auth in `api/deps.py` (dev/test only) should be
+  removed in a later cleanup.
+- Frontend production image bakes `NEXT_PUBLIC_API_BASE_URL` at build time;
+  production deploys must rebuild with the public API URL.
