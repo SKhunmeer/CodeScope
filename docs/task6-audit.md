@@ -97,8 +97,9 @@ plus full test-suite runs. No code was changed for this audit.
 - **Not built (gaps, out of scope here):** email verification, password
   reset, member invites/management UI, org-creation UI (registration creates
   a personal org), rate limiting.
-- **Legacy:** `api/deps.py` temporary `X-User-Id` header auth (dev/test only,
-  fail-closed in production, not wired to dashboard routes) — remove later.
+- **Legacy (removed after this audit):** `api/deps.py` temporary `X-User-Id`
+  header auth (dev/test only, fail-closed in production, not wired to dashboard
+  routes) — deleted together with its HTTP test.
 
 ## Baseline test results at audit time
 
@@ -173,7 +174,5 @@ Full annotated list in `.env.example`.
   paths are tested with fakes only.
 - Email verification, password reset, member invite/management UI, and rate
   limiting are not built.
-- Legacy `X-User-Id` header auth in `api/deps.py` (dev/test only) should be
-  removed in a later cleanup.
 - Frontend production image bakes `NEXT_PUBLIC_API_BASE_URL` at build time;
   production deploys must rebuild with the public API URL.
