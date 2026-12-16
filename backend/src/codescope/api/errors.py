@@ -13,6 +13,7 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from codescope.observability.logging import get_logger
+from codescope.services.rate_limiting import RateLimitExceededError
 
 logger = get_logger(__name__)
 
@@ -58,6 +59,21 @@ def register_error_handlers(app: FastAPI) -> None:
                 message="Request validation failed",
                 details=exc.errors(),
             ),
+        )
+
+    @app.exception_handler(RateLimitExceededError)
+    async def rate_limit_exception_handler(
+        request: Request, exc: RateLimitExceededError
+    ) -> JSONResponse:
+        logger.warning(
+            "rate_limit.http_429",
+            path=request.url.path,
+            retry_after=exc.retry_after,
+        )
+        return JSONResponse(
+            status_code=429,
+            content=_error_envelope(code="RATE_LIMITED", message=exc.message),
+            headers={"Retry-After": str(exc.retry_after)},
         )
 
     @app.exception_handler(Exception)

@@ -12,6 +12,7 @@ Secrets are never logged: DSN fields use redacted reprs.
 
 from __future__ import annotations
 
+import ipaddress
 from functools import lru_cache
 
 from pydantic import Field, PostgresDsn, RedisDsn, field_validator, model_validator
@@ -260,6 +261,33 @@ class Settings(BaseSettings):
         description="Comma-separated browser origins allowed to call the API with credentials.",
     )
 
+    # API rate limiting (Task 8). Redis-backed fixed-window counters.
+    # Enabled by default. When Redis is unavailable the limiter fails open
+    # (requests are allowed) and logs a warning; see docs/task8-audit.md.
+    rate_limit_enabled: bool = Field(
+        default=True,
+        description="Enable Redis-backed rate limiting on sensitive endpoints.",
+    )
+    rate_limit_trusted_proxies: str = Field(
+        default="",
+        description=(
+            "Comma-separated IPs or CIDRs of reverse proxies trusted to set "
+            "X-Forwarded-For. Empty means never trust that header."
+        ),
+    )
+    rate_limit_login_ip_limit: int = Field(default=10, ge=1)
+    rate_limit_login_ip_window_seconds: int = Field(default=300, ge=1)
+    rate_limit_login_account_limit: int = Field(default=5, ge=1)
+    rate_limit_login_account_window_seconds: int = Field(default=900, ge=1)
+    rate_limit_register_ip_limit: int = Field(default=5, ge=1)
+    rate_limit_register_ip_window_seconds: int = Field(default=600, ge=1)
+    rate_limit_register_account_limit: int = Field(default=3, ge=1)
+    rate_limit_register_account_window_seconds: int = Field(default=3600, ge=1)
+    rate_limit_install_ip_limit: int = Field(default=30, ge=1)
+    rate_limit_install_ip_window_seconds: int = Field(default=60, ge=1)
+    rate_limit_install_user_limit: int = Field(default=20, ge=1)
+    rate_limit_install_user_window_seconds: int = Field(default=60, ge=1)
+
     # ------------------------------------------------------------------ #
     # Observability — OpenTelemetry
     # ------------------------------------------------------------------ #
@@ -347,6 +375,19 @@ class Settings(BaseSettings):
             return None
         s = str(v).strip()
         return s or None
+
+    @field_validator("rate_limit_trusted_proxies")
+    @classmethod
+    def validate_rate_limit_trusted_proxies(cls, v: str) -> str:
+        entries = [part.strip() for part in v.split(",") if part.strip()]
+        normalized: list[str] = []
+        for entry in entries:
+            try:
+                network = ipaddress.ip_network(entry, strict=False)
+            except ValueError as exc:
+                raise ValueError(f"invalid trusted proxy entry: {entry!r}") from exc
+            normalized.append(str(network))
+        return ",".join(dict.fromkeys(normalized))
 
     @model_validator(mode="after")
     def enforce_production_guards(self) -> "Settings":

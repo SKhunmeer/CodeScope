@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from codescope.api.rate_limit import enforce_rate_limit
 from codescope.api.v1.auth import CSRF_COOKIE, CSRF_HEADER, get_current_user, require_org
 from codescope.auth.context import Permission, require_permission
 from codescope.auth.errors import (
@@ -579,6 +580,7 @@ async def associate_installation(
 ) -> dict:
     _require_csrf(request)
     ctx = await _install_manage_ctx(request, session, user, org_id)
+    await enforce_rate_limit(request, policy="installation_manage", user_id=str(user.id))
     install_service, _ = _github_services(request)
     try:
         row = await install_service.associate_installation(
@@ -601,6 +603,7 @@ async def sync_installation(
 ) -> dict:
     _require_csrf(request)
     await _install_manage_ctx(request, session, user, org_id)
+    await enforce_rate_limit(request, policy="installation_manage", user_id=str(user.id))
     row = await session.get(GitHubInstallation, installation_row_id)
     if row is None or row.organization_id != org_id:
         raise HTTPException(status_code=404, detail="Installation not found in this organization")

@@ -39,6 +39,7 @@ from codescope.observability.tracing import (
     setup_tracing,
     shutdown_tracing,
 )
+from codescope.services.rate_limiting import RateLimiter
 
 if TYPE_CHECKING:
     from codescope.config import Settings
@@ -103,6 +104,7 @@ def create_app(settings: Settings) -> FastAPI:
         lifespan=lifespan,
     )
     app.state.settings = settings
+    app.state.rate_limiter = RateLimiter(settings)
 
     register_error_handlers(app)
     app.include_router(health_router)

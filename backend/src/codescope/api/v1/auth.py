@@ -19,6 +19,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from codescope.api.rate_limit import enforce_rate_limit
 from codescope.infrastructure.database.engine import get_async_session
 from codescope.infrastructure.database.models import Organization, OrganizationMembership, User
 from codescope.observability.logging import get_logger
@@ -143,6 +144,8 @@ async def register(request: Request, body: RegisterRequest, session: AsyncSessio
     if csrf_cookie and not csrf_matches(csrf_cookie, request.headers.get(CSRF_HEADER)):
         raise HTTPException(status_code=403, detail="Invalid CSRF token")
 
+    await enforce_rate_limit(request, policy="register", account=body.email)
+
     email = body.email.strip().lower()
     existing = (
         await session.execute(select(User).where(User.email == email))
@@ -186,6 +189,8 @@ async def login(request: Request, body: LoginRequest, session: AsyncSession = De
     csrf_cookie = request.cookies.get(CSRF_COOKIE)
     if csrf_cookie and not csrf_matches(csrf_cookie, request.headers.get(CSRF_HEADER)):
         raise HTTPException(status_code=403, detail="Invalid CSRF token")
+
+    await enforce_rate_limit(request, policy="login", account=body.email)
 
     user = (
         await session.execute(select(User).where(User.email == body.email.strip().lower()))

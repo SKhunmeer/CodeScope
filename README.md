@@ -78,11 +78,47 @@ See `.env.example` for the full template. Key groups:
 | AI review | `AI_REVIEW_ENABLED`, `AI_PROVIDER`, `AI_MODEL`, `AI_API_KEY`, `AI_API_BASE_URL`, timeouts/retries |
 | Publishing | `GITHUB_REVIEW_PUBLISHING_ENABLED`, comment/summary limits |
 | Frontend | `NEXT_PUBLIC_API_BASE_URL` (browser-visible API URL, default `http://localhost:8000`) |
+| Rate limiting | `RATE_LIMIT_ENABLED`, `RATE_LIMIT_TRUSTED_PROXIES`, login/register/installation limit and window variables (see `.env.example`) |
 
 Never commit `.env`, private keys, or API keys. For production set
 `ENVIRONMENT=production`, use real secrets, serve the frontend and API over
 HTTPS, and point `NEXT_PUBLIC_API_BASE_URL` at the public API URL (rebuild
 the frontend image after changing it, since it is baked in at build time).
+
+## API rate limiting
+
+Sensitive endpoints are protected by Redis-backed fixed-window limits:
+
+- `POST /api/v1/auth/login`: 10 per 5 minutes per client IP and 5 per
+  15 minutes per normalized email (strict).
+- `POST /api/v1/auth/register`: 5 per 10 minutes per client IP and 3 per
+  hour per normalized email (strict).
+- `POST /api/v1/organizations/{org_id}/installations` and its `/{row_id}/sync`:
+  30 per minute per client IP and 20 per minute per user (moderate).
+
+Exceeding a limit returns HTTP 429 with the standard JSON error envelope
+(`error.code = "RATE_LIMITED"`) and a `Retry-After` header in seconds.
+GitHub webhook deliveries are not rate-limited by these user policies, so
+genuine GitHub retries are not blocked.
+
+All limits are configurable with the `RATE_LIMIT_*` variables in
+`.env.example`. Counters are stored in Redis and shared by all API
+instances, using an atomic Lua script per increment. Client IPs, emails, and
+user ids are hashed before they enter Redis keys; raw identifiers are not
+logged.
+
+Set `RATE_LIMIT_TRUSTED_PROXIES` only to the IPs/CIDRs of your reverse
+proxies. When it is empty (the default), `X-Forwarded-For` is ignored. When a
+request arrives from a trusted proxy, the header is read right to left and
+the first untrusted hop is used; malformed headers fall back to the direct
+peer address.
+
+**Redis outage behavior:** the limiter fails open. If Redis is missing or a
+Redis call fails, the request is allowed and a
+`rate_limit.redis_unavailable` warning is logged; limits are not enforced
+until Redis recovers. `/health/ready` reports Redis as degraded at the same
+time. Keep other controls (WAF, proxy limits) in place if Redis can be down.
+See `docs/task8-audit.md` for details.
 
 ## Tests
 
@@ -91,7 +127,7 @@ cd backend
 uv sync
 DATABASE_URL="postgresql+asyncpg://codescope:changeme@localhost:5433/codescope" \
 REDIS_URL="redis://localhost:6380/0" \
-uv run pytest -q            # unit tests run on SQLite; integration tests need PostgreSQL
+uv run pytest -q            # unit tests run on SQLite; integration tests need PostgreSQL and Redis
 
 cd ../frontend
 npm run typecheck && npm run lint && npm test
