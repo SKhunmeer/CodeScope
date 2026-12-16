@@ -123,12 +123,13 @@ def _session_response(request: Request, user_id: uuid.UUID) -> Response:
     token = create_session_token(user_id, secret=secret, ttl_seconds=int(settings.dashboard_session_ttl_seconds))
     response = Response(content=b'{"ok": true}', media_type="application/json")
     secure = _secure_flag(request)
+    samesite = settings.dashboard_cookie_samesite
     response.set_cookie(
-        SESSION_COOKIE, token, httponly=True, samesite="lax", secure=secure,
+        SESSION_COOKIE, token, httponly=True, samesite=samesite, secure=secure,
         path="/", max_age=int(settings.dashboard_session_ttl_seconds),
     )
     response.set_cookie(
-        CSRF_COOKIE, new_csrf_token(), httponly=False, samesite="lax", secure=secure, path="/",
+        CSRF_COOKIE, new_csrf_token(), httponly=False, samesite=samesite, secure=secure, path="/",
     )
     return response
 
@@ -243,7 +244,14 @@ async def csrf(request: Request, user: User = Depends(get_current_user)) -> dict
         return {"csrf_token": existing}
     token = new_csrf_token()
     response = Response(content=b'"ok"', media_type="application/json")
-    response.set_cookie(CSRF_COOKIE, token, httponly=False, samesite="lax", secure=_secure_flag(request), path="/")
+    response.set_cookie(
+        CSRF_COOKIE,
+        token,
+        httponly=False,
+        samesite=request.app.state.settings.dashboard_cookie_samesite,
+        secure=_secure_flag(request),
+        path="/",
+    )
     return {"csrf_token": token}
 
 

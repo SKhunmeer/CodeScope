@@ -68,6 +68,18 @@ class Settings(BaseSettings):
     api_host: str = Field(default="0.0.0.0", description="Uvicorn bind host")
     api_port: int = Field(default=8000, description="Uvicorn bind port")
     api_workers: int = Field(default=1, description="Uvicorn worker count")
+    max_request_body_bytes: int = Field(
+        default=1024 * 1024,
+        ge=1,
+        description="Maximum request body size for API routes other than the GitHub webhook endpoint.",
+    )
+    trusted_hosts: str = Field(
+        default="",
+        description=(
+            "Comma-separated Host header values accepted by the API (e.g. api.example.com). "
+            "Empty disables host checking in development; required in production."
+        ),
+    )
 
     # ------------------------------------------------------------------ #
     # Database — PostgreSQL + pgvector
@@ -255,6 +267,10 @@ class Settings(BaseSettings):
         default=False,
         description="Set Secure flag on session cookies. Forced true in production.",
     )
+    dashboard_cookie_samesite: str = Field(
+        default="lax",
+        description="Session/CSRF cookie SameSite value: 'lax', 'strict', or 'none' (cross-site deploys need 'none' with Secure).",
+    )
     dashboard_session_ttl_seconds: int = Field(default=7 * 24 * 3600, ge=300, le=30 * 24 * 3600)
     cors_allow_origins: str = Field(
         default="http://localhost:3000",
@@ -376,6 +392,20 @@ class Settings(BaseSettings):
         s = str(v).strip()
         return s or None
 
+    @field_validator("trusted_hosts")
+    @classmethod
+    def validate_trusted_hosts(cls, v: str) -> str:
+        entries = [part.strip().lower() for part in v.split(",") if part.strip()]
+        return ",".join(dict.fromkeys(entries))
+
+    @field_validator("dashboard_cookie_samesite")
+    @classmethod
+    def validate_dashboard_cookie_samesite(cls, v: str) -> str:
+        value = v.strip().lower()
+        if value not in {"lax", "strict", "none"}:
+            raise ValueError("dashboard_cookie_samesite must be one of: lax, strict, none")
+        return value
+
     @field_validator("rate_limit_trusted_proxies")
     @classmethod
     def validate_rate_limit_trusted_proxies(cls, v: str) -> str:
@@ -400,6 +430,17 @@ class Settings(BaseSettings):
                 raise ValueError("DATABASE_ECHO must be false in production")
             if self.log_format != "json":
                 raise ValueError("LOG_FORMAT must be 'json' in production")
+            if not self.trusted_hosts:
+                raise ValueError("TRUSTED_HOSTS must be set in production")
+            if "*" in self.trusted_hosts.split(","):
+                raise ValueError("TRUSTED_HOSTS must not allow '*' in production")
+            origins = [o.strip() for o in self.cors_allow_origins.split(",") if o.strip()]
+            if not origins:
+                raise ValueError("CORS_ALLOW_ORIGINS must be set in production")
+            for origin in origins:
+                lowered = origin.lower()
+                if "*" in lowered or "localhost" in lowered or "127.0.0.1" in lowered:
+                    raise ValueError("CORS_ALLOW_ORIGINS must list real origins, not '*' or localhost, in production")
             for label, url in (("DATABASE_URL", self.database_url_str), ("REDIS_URL", self.redis_url_str)):
                 password = url.split("://", 1)[1].rsplit("@", 1)[0].split(":", 1)[-1] if "@" in url.split("://", 1)[1] else ""
                 if password.lower() in _PLACEHOLDER_SECRETS or not password:

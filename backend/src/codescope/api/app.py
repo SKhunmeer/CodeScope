@@ -20,7 +20,13 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
 
 from codescope.api.errors import register_error_handlers
-from codescope.api.middleware import CorrelationMiddleware, MetricsMiddleware
+from codescope.api.middleware import (
+    CorrelationMiddleware,
+    MetricsMiddleware,
+    RequestSizeLimitMiddleware,
+    SecurityHeadersMiddleware,
+    TrustedHostMiddleware,
+)
 from codescope.api.v1.auth import router as auth_router
 from codescope.api.v1.dashboard import router as dashboard_router
 from codescope.api.v1.health import router as health_router
@@ -123,9 +129,19 @@ def create_app(settings: Settings) -> FastAPI:
         )
 
     # ASGI middleware: last added is outermost. Correlation must wrap
-    # metrics so access logs carry request_id context.
+    # metrics so access logs carry request_id context, and security headers
+    # must wrap everything except CORS so error responses get them too.
+    app.add_middleware(
+        RequestSizeLimitMiddleware,
+        max_body_bytes=settings.max_request_body_bytes,
+    )
+    app.add_middleware(
+        TrustedHostMiddleware,
+        allowed_hosts=[h.strip() for h in settings.trusted_hosts.split(",") if h.strip()],
+    )
     app.add_middleware(MetricsMiddleware, enabled=settings.metrics_enabled)
     app.add_middleware(CorrelationMiddleware)
+    app.add_middleware(SecurityHeadersMiddleware, hsts=settings.is_production)
     origins = [o.strip() for o in settings.cors_allow_origins.split(",") if o.strip()]
     if origins:
         app.add_middleware(
@@ -134,6 +150,7 @@ def create_app(settings: Settings) -> FastAPI:
             allow_credentials=True,
             allow_methods=["GET", "POST", "OPTIONS"],
             allow_headers=["Content-Type", "X-CSRF-Token"],
+            expose_headers=["Retry-After", "X-Request-ID"],
         )
 
     return app
