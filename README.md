@@ -72,7 +72,8 @@ See `.env.example` for the full template. Key groups:
 | Area | Variables |
 |---|---|
 | Core | `DATABASE_URL`, `REDIS_URL`, `ENVIRONMENT`, `LOG_LEVEL` |
-| Dashboard auth | `DASHBOARD_SESSION_SECRET` (required for login/register), `DASHBOARD_COOKIE_SECURE`, `DASHBOARD_SESSION_TTL_SECONDS` |
+| API hardening | `MAX_REQUEST_BODY_BYTES` (default 1 MiB, GitHub webhook has its own cap), `TRUSTED_HOSTS` (required in production, no `*`) |
+| Dashboard auth | `DASHBOARD_SESSION_SECRET` (required for login/register), `DASHBOARD_COOKIE_SECURE`, `DASHBOARD_COOKIE_SAMESITE` (lax/strict/none), `DASHBOARD_SESSION_TTL_SECONDS`, `CORS_ALLOW_ORIGINS` |
 | GitHub App | `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY`, `GITHUB_WEBHOOK_SECRET` |
 | Worker | `WEBHOOK_WORKER_ENABLED`, poll/batch/retry settings |
 | AI review | `AI_REVIEW_ENABLED`, `AI_PROVIDER`, `AI_MODEL`, `AI_API_KEY`, `AI_API_BASE_URL`, timeouts/retries |
@@ -84,6 +85,27 @@ Never commit `.env`, private keys, or API keys. For production set
 `ENVIRONMENT=production`, use real secrets, serve the frontend and API over
 HTTPS, and point `NEXT_PUBLIC_API_BASE_URL` at the public API URL (rebuild
 the frontend image after changing it, since it is baked in at build time).
+
+## Security hardening
+
+- **Security headers:** every API response carries
+  `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, and
+  `Referrer-Policy: no-referrer`. In production, HTTPS responses also get
+  `Strict-Transport-Security` (one year, includeSubDomains).
+- **Trusted hosts:** set `TRUSTED_HOSTS` to the Host names the API serves
+  (comma-separated, exact names or `*.example.com`). Requests with any other
+  Host header get HTTP 400 with the standard JSON error envelope. It is
+  required in production and `*` is not allowed there.
+- **Request body limit:** API routes reject bodies over
+  `MAX_REQUEST_BODY_BYTES` (default 1 MiB) with HTTP 413. `POST
+  /webhooks/github` is exempt here because it enforces its own
+  `GITHUB_WEBHOOK_MAX_BODY_BYTES` cap while streaming.
+- **Cookies:** session and CSRF cookies use `HttpOnly`/`Secure` rules above
+  and a configurable `SameSite` (`DASHBOARD_COOKIE_SAMESITE`, default `lax`).
+  Use `none` only for cross-site deployments over HTTPS.
+- **CORS:** origins come from `CORS_ALLOW_ORIGINS`; production rejects `*`
+  and localhost origins. `Retry-After` and `X-Request-ID` are exposed to
+  allowed origins.
 
 ## API rate limiting
 
@@ -137,6 +159,8 @@ npm run typecheck && npm run lint && npm test
 
 - `docs/task6-audit.md` — repository audit: what is implemented, partial,
   demo-only, missing, and production blockers.
+- `docs/task9-audit.md` — production hardening: security headers, trusted
+  hosts, request size limit, cookie/CORS settings, tests, and limits.
 - `docs/github-webhooks.md` — webhook receipt lifecycle, worker, AI review,
   and publishing behavior.
 - `docs/github-app-authentication.md`, `docs/github-installation-sync.md` —
