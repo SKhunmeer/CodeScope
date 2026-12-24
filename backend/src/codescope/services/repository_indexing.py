@@ -119,6 +119,12 @@ class RepositoryIndexService:
         self._chunk_max_chars = chunk_max_chars
         self._chunk_overlap_chars = chunk_overlap_chars
 
+    async def aclose(self) -> None:
+        """Close the underlying embedding HTTP client during worker shutdown."""
+        close = getattr(self._embeddings, "aclose", None)
+        if close is not None:
+            await close()
+
     async def _client_for(self, github_installation_id: int) -> GitHubInstallationClient:
         try:
             access = await self._token_service.get_installation_access_token(github_installation_id)  # type: ignore[attr-defined]

@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 
 from codescope.infrastructure.database.models import (
     Base,
+    CodeChunk,
     GitHubInstallation,
     Organization,
     Repository,
@@ -550,6 +551,121 @@ def test_worker_builders_wire_rag_components(monkeypatch) -> None:
     index_worker_instance = index_worker.build_index_worker(settings)
     assert isinstance(index_worker_instance._index_service, repository_indexing.RepositoryIndexService)  # noqa: SLF001
     assert index_worker_instance.config.max_attempts == 3
+
+
+async def test_cleanup_removes_stale_indexes_only_for_inactive_tenant_repos(seeded) -> None:
+    factory, org, other, _, repo, repo2, other_repo = seeded
+    async with factory() as session:
+        for rid, oid in ((repo.id, org.id), (repo2.id, org.id), (other_repo.id, other.id)):
+            await queue.enqueue_repository_index(
+                session, organization_id=oid, repository_id=rid, now=NOW
+            )
+            session.add(
+                CodeChunk(
+                    organization_id=oid,
+                    repository_id=rid,
+                    file_path="src/a.py",
+                    language="python",
+                    chunk_index=0,
+                    start_line=1,
+                    end_line=1,
+                    content="x = 1",
+                    content_hash="h" * 64,
+                    char_count=5,
+                    embedding=[0.1],
+                )
+            )
+        await session.commit()
+
+    # Active repositories are never purged, even if requested.
+    async with factory() as session:
+        assert await queue.purge_repository_indexes(
+            session, organization_id=org.id, repository_ids=[repo.id]
+        ) == 0
+        assert await queue.purge_repository_indexes(
+            session, organization_id=org.id, repository_ids=[other_repo.id]
+        ) == 0
+        await session.commit()
+
+    # Deactivate repo2 and purge its index + chunks, tenant-scoped.
+    async with factory() as session:
+        r2 = await session.get(Repository, repo2.id)
+        r2.repository_status = "inactive"
+        await session.flush()
+        assert await queue.purge_repository_indexes(
+            session, organization_id=org.id, repository_ids=[repo.id, repo2.id, other_repo.id]
+        ) == 1
+        await session.commit()
+    async with factory() as session:
+        remaining = list((await session.execute(select(RepositoryIndex))).scalars().all())
+        chunks = list((await session.execute(select(CodeChunk))).scalars().all())
+        assert {r.repository_id for r in remaining} == {repo.id, other_repo.id}
+        assert {c.repository_id for c in chunks} == {repo.id, other_repo.id}
+
+    # Active installations cannot be purged; deleted/suspended ones can.
+    async with factory() as session:
+        active_repo = await session.get(Repository, repo.id)
+        assert await queue.purge_installation_indexes(
+            session,
+            organization_id=org.id,
+            installation_row_id=active_repo.github_installation_id,
+        ) == 0
+        installation = await session.get(GitHubInstallation, active_repo.github_installation_id)
+        installation.installation_status = "deleted"
+        await session.flush()
+        assert await queue.purge_installation_indexes(
+            session,
+            organization_id=org.id,
+            installation_row_id=active_repo.github_installation_id,
+        ) == 1
+        await session.commit()
+    async with factory() as session:
+        assert [r.repository_id for r in (await session.execute(select(RepositoryIndex))).scalars().all()] == [other_repo.id]
+        assert [c.repository_id for c in (await session.execute(select(CodeChunk))).scalars().all()] == [other_repo.id]
+
+
+async def test_worker_aclose_closes_external_clients(seeded) -> None:
+    factory, _, _, _, _, _, _ = seeded
+    closed: list[str] = []
+
+    class Service(FakeIndexService):
+        async def aclose(self) -> None:
+            closed.append("embeddings")
+
+    worker = _worker(factory, Service())
+    await worker.aclose()
+    assert closed == ["embeddings"]
+
+    from codescope.observability.langsmith_tracing import ReviewTracer
+    from codescope.rag.retrieval import RetrievalService
+    from codescope.services.pull_request_reviews import PullRequestReviewService
+    from codescope.services.webhook_dispatcher import WebhookDispatcher
+    from codescope.services.webhook_worker import WebhookWorker, WorkerConfig
+
+    class Provider:
+        provider_name = "fake"
+        model_name = "fake"
+        dimensions = 1536
+
+        async def aclose(self) -> None:
+            closed.append("retrieval")
+
+    class SmithClient:
+        def close(self) -> None:
+            closed.append("langsmith")
+
+    tracer = ReviewTracer(
+        SimpleNamespace(langsmith_tracing=True, langsmith_api_key="k"),
+        client=SmithClient(),
+        run_tree_factory=object,
+    )
+    review_service = PullRequestReviewService(
+        object(), retrieval=RetrievalService(Provider()), tracer=tracer
+    )
+    dispatcher = WebhookDispatcher(object(), pr_review_service=review_service)
+    hook_worker = WebhookWorker(factory, dispatcher, WorkerConfig())
+    await hook_worker.aclose()
+    assert closed == ["embeddings", "retrieval", "langsmith"]
 
 
 async def test_dispatcher_push_disabled_when_rag_off(seeded) -> None:

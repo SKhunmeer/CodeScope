@@ -45,6 +45,7 @@ class SyncReport:
     deactivated: int = 0
     reactivated: int = 0
     github_ids: list[int] = field(default_factory=list)
+    deactivated_ids: list[uuid.UUID] = field(default_factory=list)
 
 
 class RepositorySyncService:
@@ -156,6 +157,7 @@ class RepositorySyncService:
             if row.github_repository_id not in seen_ids and row.repository_status == REPO_ACTIVE:
                 row.repository_status = REPO_INACTIVE
                 report.deactivated += 1
+                report.deactivated_ids.append(row.id)
 
         await session.flush()
         logger.info(

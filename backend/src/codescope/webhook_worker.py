@@ -118,6 +118,7 @@ async def _run(settings: Settings, *, once: bool) -> None:
     init_metrics()
     init_database(settings)
     init_redis(settings)
+    worker = None
     try:
         worker = build_worker(settings)
         loop = asyncio.get_running_loop()
@@ -140,6 +141,8 @@ async def _run(settings: Settings, *, once: bool) -> None:
     except KeyboardInterrupt:
         logger.info("github.webhook_worker_interrupted")
     finally:
+        if worker is not None:
+            await worker.aclose()
         await close_redis()
         await close_database()
 

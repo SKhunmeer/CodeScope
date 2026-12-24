@@ -21,12 +21,17 @@ import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, delete, or_, select
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
-from codescope.infrastructure.database.models import Repository, RepositoryIndex
+from codescope.infrastructure.database.models import (
+    CodeChunk,
+    GitHubInstallation,
+    Repository,
+    RepositoryIndex,
+)
 from codescope.infrastructure.database.models.repository_index import (
     INDEX_FAILED,
     INDEX_INDEXING,
@@ -291,6 +296,115 @@ async def mark_failed(
     return (result.rowcount or 0) > 0
 
 
+async def purge_repository_indexes(
+    session: AsyncSession,
+    *,
+    organization_id: uuid.UUID,
+    repository_ids: list[uuid.UUID] | set[uuid.UUID],
+) -> int:
+    """Delete chunks and queue rows for inactive repositories of one tenant.
+
+    Active repositories are never purged here (defensive check), so a stale
+    call cannot wipe a valid index. Caller commits.
+    """
+    ids = list(repository_ids)
+    if not ids:
+        return 0
+    inactive_ids = list(
+        (
+            await session.execute(
+                select(Repository.id).where(
+                    Repository.organization_id == organization_id,
+                    Repository.id.in_(ids),
+                    Repository.repository_status != "active",
+                )
+            )
+        ).scalars().all()
+    )
+    if not inactive_ids:
+        return 0
+    await session.execute(
+        delete(CodeChunk).where(
+            CodeChunk.organization_id == organization_id,
+            CodeChunk.repository_id.in_(inactive_ids),
+        )
+    )
+    await session.execute(
+        delete(RepositoryIndex).where(
+            RepositoryIndex.organization_id == organization_id,
+            RepositoryIndex.repository_id.in_(inactive_ids),
+        )
+    )
+    await session.flush()
+    return len(inactive_ids)
+
+
+async def purge_installation_indexes(
+    session: AsyncSession,
+    *,
+    organization_id: uuid.UUID,
+    installation_row_id: uuid.UUID,
+) -> int:
+    """Purge chunks and queue rows when an installation is suspended/deleted.
+
+    Defensively refuses to purge while the installation is active, so a stale
+    call cannot wipe a healthy tenant index. Historical repository rows are
+    left intact; only their derived RAG data is removed. Caller commits.
+    """
+    installation = await session.get(GitHubInstallation, installation_row_id)
+    if (
+        installation is None
+        or installation.organization_id != organization_id
+        or installation.installation_status == "active"
+    ):
+        return 0
+    repo_ids = list(
+        (
+            await session.execute(
+                select(Repository.id).where(
+                    Repository.organization_id == organization_id,
+                    Repository.github_installation_id == installation_row_id,
+                )
+            )
+        ).scalars().all()
+    )
+    if not repo_ids:
+        return 0
+    existing = set(
+        (
+            await session.execute(
+                select(RepositoryIndex.repository_id).where(
+                    RepositoryIndex.organization_id == organization_id,
+                    RepositoryIndex.repository_id.in_(repo_ids),
+                )
+            )
+        ).scalars().all()
+    ) | set(
+        (
+            await session.execute(
+                select(CodeChunk.repository_id).where(
+                    CodeChunk.organization_id == organization_id,
+                    CodeChunk.repository_id.in_(repo_ids),
+                )
+            )
+        ).scalars().all()
+    )
+    await session.execute(
+        delete(CodeChunk).where(
+            CodeChunk.organization_id == organization_id,
+            CodeChunk.repository_id.in_(repo_ids),
+        )
+    )
+    await session.execute(
+        delete(RepositoryIndex).where(
+            RepositoryIndex.organization_id == organization_id,
+            RepositoryIndex.repository_id.in_(repo_ids),
+        )
+    )
+    await session.flush()
+    return len(existing)
+
+
 __all__ = [
     "ClaimedIndex",
     "IndexQueueError",
@@ -299,4 +413,6 @@ __all__ = [
     "mark_failed",
     "mark_ready",
     "mark_retry",
+    "purge_installation_indexes",
+    "purge_repository_indexes",
 ]

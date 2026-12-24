@@ -112,6 +112,13 @@ class PullRequestReviewService:
         self._retrieval = retrieval
         self._tracer = tracer
 
+    async def aclose(self) -> None:
+        """Close external clients owned by this service during shutdown."""
+        if self._retrieval is not None:
+            await self._retrieval.aclose()
+        if self._tracer is not None:
+            self._tracer.aclose()
+
     @staticmethod
     def _end_trace(
         trace: "ReviewTracer | None",

@@ -269,5 +269,17 @@ class ReviewTracer:
             logger.warning("langsmith.trace_start_failed", error_type=type(exc).__name__)
             return _NoopTrace(root=_NoopSpan(name=name), inputs=safe_inputs, metadata=safe_metadata)
 
+    def aclose(self) -> None:
+        """Close the LangSmith client during worker shutdown, if supported."""
+        if self._client is None:
+            return
+        close = getattr(self._client, "close", None)
+        if close is None:
+            return
+        try:
+            close()
+        except Exception as exc:  # noqa: BLE001 - shutdown must not fail the worker
+            logger.warning("langsmith.close_failed", error_type=type(exc).__name__)
+
 
 __all__ = ["ReviewTracer", "estimate_cost_usd"]

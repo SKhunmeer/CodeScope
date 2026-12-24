@@ -32,6 +32,7 @@ from codescope.infrastructure.database.models import (
     PullRequestReview,
     PullRequestReviewPublication,
     Repository,
+    RepositoryIndex,
     ReviewFinding,
     User,
 )
@@ -52,6 +53,7 @@ from codescope.services.github_sync_errors import (
     InstallationNotFoundForLifecycleError,
     RepositoryOwnershipConflictError,
 )
+from codescope.services import repository_index_queue as index_queue
 from codescope.services.tenant_context import resolve_tenant_context
 
 router = APIRouter(prefix="/api/v1/organizations", tags=["dashboard"])
@@ -247,6 +249,17 @@ async def repositories(
             )
         ).all()
         pr_counts = {rid: int(c) for rid, c in counted}
+    index_rows = {}
+    if rows:
+        found_indexes = (
+            await session.execute(
+                select(RepositoryIndex).where(
+                    RepositoryIndex.organization_id == org_id,
+                    RepositoryIndex.repository_id.in_([r.id for r in rows]),
+                )
+            )
+        ).scalars().all()
+        index_rows = {row.repository_id: row for row in found_indexes}
     return {
         "items": [
             {
@@ -257,6 +270,8 @@ async def repositories(
                 "is_private": r.is_private,
                 "status": r.repository_status,
                 "pull_request_count": pr_counts.get(r.id, 0),
+                "index_status": index_rows[r.id].index_status if r.id in index_rows else None,
+                "index_chunk_count": index_rows[r.id].chunk_count if r.id in index_rows else 0,
                 "updated_at": _iso(r.updated_at),
             }
             for r in rows
@@ -392,6 +407,9 @@ async def review_detail(
             "provider_name": review.provider_name,
             "model_name": review.model_name,
             "prompt_version": review.prompt_version,
+            "rag_enabled": review.rag_enabled,
+            "rag_chunk_count": review.rag_chunk_count,
+            "rag_sources": review.rag_sources,
             "summary": review.summary,
             "finding_count": review.finding_count,
             "files_reviewed": review.files_reviewed,
@@ -490,6 +508,92 @@ async def publications(
     }
 
 
+# -- Repository code indexing (Task 12) -----------------------------------
+
+
+def _index_shape(row: RepositoryIndex | None, repo_id: uuid.UUID) -> dict:
+    if row is None:
+        return {"repository_id": str(repo_id), "status": None, "index": None}
+    return {
+        "repository_id": str(repo_id),
+        "status": row.index_status,
+        "index": {
+            "id": str(row.id),
+            "status": row.index_status,
+            "index_commit_sha": row.index_commit_sha,
+            "embedding_model": row.embedding_model,
+            "embedding_dimensions": row.embedding_dimensions,
+            "file_count": row.file_count,
+            "chunk_count": row.chunk_count,
+            "attempt_count": row.attempt_count,
+            "requested_at": _iso(row.requested_at),
+            "started_at": _iso(row.started_at),
+            "finished_at": _iso(row.finished_at),
+            "last_indexed_at": _iso(row.last_indexed_at),
+            "next_retry_at": _iso(row.next_retry_at),
+            "last_error": row.last_error,
+        },
+    }
+
+
+@router.get("/{org_id}/repositories/{repo_id}/index")
+async def repository_index_status(
+    org_id: uuid.UUID,
+    repo_id: uuid.UUID,
+    request: Request,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_async_session),
+) -> dict:
+    await require_org(session, user.id, org_id)
+    repo = await session.get(Repository, repo_id)
+    if repo is None or repo.organization_id != org_id:
+        raise HTTPException(status_code=404, detail="Repository not found")
+    row = (
+        await session.execute(
+            select(RepositoryIndex).where(
+                RepositoryIndex.organization_id == org_id,
+                RepositoryIndex.repository_id == repo_id,
+            )
+        )
+    ).scalar_one_or_none()
+    return {
+        "rag_enabled": bool(request.app.state.settings.rag_enabled),
+        **_index_shape(row, repo_id),
+    }
+
+
+@router.post("/{org_id}/repositories/{repo_id}/index")
+async def trigger_repository_index(
+    org_id: uuid.UUID,
+    repo_id: uuid.UUID,
+    request: Request,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_async_session),
+) -> dict:
+    _require_csrf(request)
+    await _install_manage_ctx(request, session, user, org_id)
+    await enforce_rate_limit(request, policy="installation_manage", user_id=str(user.id))
+    if not request.app.state.settings.rag_enabled:
+        raise HTTPException(status_code=503, detail="Repository indexing is not enabled on the server")
+    row = await session.get(Repository, repo_id)
+    if row is None or row.organization_id != org_id:
+        raise HTTPException(status_code=404, detail="Repository not found")
+    try:
+        index_row = await index_queue.enqueue_repository_index(
+            session, organization_id=org_id, repository_id=repo_id
+        )
+        await session.commit()
+    except index_queue.IndexQueueError as exc:
+        await session.rollback()
+        detail = (
+            "Repository not found in this organization"
+            if exc.reason == "repository_not_found"
+            else "Repository is inactive"
+        )
+        raise HTTPException(status_code=404, detail=detail) from None
+    return _index_shape(index_row, repo_id)
+
+
 # -- GitHub installation management (owner/admin, CSRF-protected) ---------
 
 
@@ -570,6 +674,37 @@ def _installation_shape(row: GitHubInstallation) -> dict:
     }
 
 
+async def _update_index_for_installation(
+    request: Request,
+    session: AsyncSession,
+    *,
+    org_id: uuid.UUID,
+    installation_row_id: uuid.UUID,
+    deactivated_ids: list[uuid.UUID] | None = None,
+) -> None:
+    """Enqueue active repositories and purge removed indexes after GitHub sync."""
+    if not request.app.state.settings.rag_enabled:
+        return
+    active_ids = list(
+        (
+            await session.execute(
+                select(Repository.id).where(
+                    Repository.organization_id == org_id,
+                    Repository.github_installation_id == installation_row_id,
+                    Repository.repository_status == "active",
+                )
+            )
+        ).scalars().all()
+    )
+    for repo_id in active_ids:
+        await index_queue.enqueue_repository_index(
+            session, organization_id=org_id, repository_id=repo_id
+        )
+    await index_queue.purge_repository_indexes(
+        session, organization_id=org_id, repository_ids=deactivated_ids or []
+    )
+
+
 @router.post("/{org_id}/installations")
 async def associate_installation(
     org_id: uuid.UUID,
@@ -585,6 +720,9 @@ async def associate_installation(
     try:
         row = await install_service.associate_installation(
             session, ctx=ctx, github_installation_id=body.github_installation_id
+        )
+        await _update_index_for_installation(
+            request, session, org_id=org_id, installation_row_id=row.id
         )
         await session.commit()
     except Exception as exc:
@@ -611,6 +749,13 @@ async def sync_installation(
     try:
         report = await sync_service.sync_installation_repositories(
             session, organization_id=org_id, installation_row_id=row.id
+        )
+        await _update_index_for_installation(
+            request,
+            session,
+            org_id=org_id,
+            installation_row_id=row.id,
+            deactivated_ids=report.deactivated_ids,
         )
         await session.commit()
     except Exception as exc:

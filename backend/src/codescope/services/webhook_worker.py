@@ -143,6 +143,13 @@ class WebhookWorker:
     def stop_requested(self) -> bool:
         return self._stop_event.is_set()
 
+    async def aclose(self) -> None:
+        """Close external clients owned by the worker during shutdown."""
+        if hasattr(self._dispatcher, "aclose"):
+            await self._dispatcher.aclose()
+        if self._publishing_service is not None and hasattr(self._publishing_service, "aclose"):
+            await self._publishing_service.aclose()
+
     # -- one receipt ------------------------------------------------------- #
 
     async def _apply_outcome(

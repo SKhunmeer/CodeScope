@@ -120,6 +120,11 @@ class WebhookDispatcher:
         self._publishing_max_attempts = publishing_max_attempts
         self._index_queue_enabled = index_queue_enabled
 
+    async def aclose(self) -> None:
+        """Close external clients owned by dispatched services during shutdown."""
+        if self._pr_reviews is not None and hasattr(self._pr_reviews, "aclose"):
+            await self._pr_reviews.aclose()
+
     # -- payload helpers ------------------------------------------------- #
 
     @staticmethod
@@ -189,13 +194,33 @@ class WebhookDispatcher:
             )
             return DispatchOutcome(COMPLETED, "installation_created_recorded")
         if action == "deleted":
-            await self._lifecycle.delete_installation(session, github_installation_id=gid)
+            row = await self._lifecycle.delete_installation(session, github_installation_id=gid)
+            if self._index_queue_enabled:
+                from codescope.services.repository_index_queue import purge_installation_indexes
+
+                await purge_installation_indexes(
+                    session,
+                    organization_id=row.organization_id,
+                    installation_row_id=row.id,
+                )
             return DispatchOutcome(COMPLETED, "installation_deleted")
         if action == "suspend":
-            await self._lifecycle.suspend_installation(session, github_installation_id=gid)
+            row = await self._lifecycle.suspend_installation(session, github_installation_id=gid)
+            if self._index_queue_enabled:
+                from codescope.services.repository_index_queue import purge_installation_indexes
+
+                await purge_installation_indexes(
+                    session,
+                    organization_id=row.organization_id,
+                    installation_row_id=row.id,
+                )
             return DispatchOutcome(COMPLETED, "installation_suspended")
         if action == "unsuspend":
-            await self._lifecycle.unsuspend_installation(session, github_installation_id=gid)
+            row = await self._lifecycle.unsuspend_installation(session, github_installation_id=gid)
+            if self._index_queue_enabled:
+                await self._enqueue_installation_repositories(
+                    session, organization_id=row.organization_id, installation_row_id=row.id
+                )
             return DispatchOutcome(COMPLETED, "installation_unsuspended")
         if action == "new_permissions_accepted":
             await self._lifecycle.record_installation_updated(
@@ -215,12 +240,19 @@ class WebhookDispatcher:
         # Full reconciliation against GitHub (Task 3.2 rules); org and
         # installation row come only from the trusted installation row.
         row = await self._resolve_installation(session, self._github_installation_id(receipt))
-        await self._sync.sync_installation_repositories(
+        report = await self._sync.sync_installation_repositories(
             session, organization_id=row.organization_id, installation_row_id=row.id
         )
         if self._index_queue_enabled:
             await self._enqueue_installation_repositories(
                 session, organization_id=row.organization_id, installation_row_id=row.id
+            )
+            from codescope.services.repository_index_queue import purge_repository_indexes
+
+            await purge_repository_indexes(
+                session,
+                organization_id=row.organization_id,
+                repository_ids=report.deactivated_ids,
             )
         return DispatchOutcome(COMPLETED, f"repositories_{action}_synced")
 

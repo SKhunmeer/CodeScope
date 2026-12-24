@@ -91,6 +91,12 @@ class RetrievalService:
     def model_name(self) -> str:
         return self._provider.model_name
 
+    async def aclose(self) -> None:
+        """Close the underlying embedding HTTP client during worker shutdown."""
+        close = getattr(self._provider, "aclose", None)
+        if close is not None:
+            await close()
+
     async def retrieve(
         self,
         session: AsyncSession,

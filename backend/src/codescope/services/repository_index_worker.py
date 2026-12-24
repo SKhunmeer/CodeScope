@@ -104,6 +104,11 @@ class RepositoryIndexWorker:
     def request_stop(self) -> None:
         self._stop_event.set()
 
+    async def aclose(self) -> None:
+        """Close external clients owned by the index service during shutdown."""
+        if hasattr(self._index_service, "aclose"):
+            await self._index_service.aclose()
+
     async def _record_failure(
         self,
         claimed: queue.ClaimedIndex,
