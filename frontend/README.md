@@ -59,6 +59,22 @@ Backend variables for login: `DASHBOARD_SESSION_SECRET` (required,
 login fails closed without it), `DASHBOARD_COOKIE_SECURE`,
 `DASHBOARD_SESSION_TTL_SECONDS`, `CORS_ALLOW_ORIGINS`.
 
+## Security headers (Task 10)
+
+Every frontend route returns `X-Content-Type-Options: nosniff`,
+`X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, a
+`Permissions-Policy`, `Cross-Origin-Opener-Policy: same-origin`,
+`Cross-Origin-Resource-Policy: same-origin`, and a `Content-Security-Policy`.
+In production (`NODE_ENV=production`), responses also get
+`Strict-Transport-Security` and `upgrade-insecure-requests`. `X-Powered-By`
+is disabled.
+
+The CSP allows the API origin from `NEXT_PUBLIC_API_BASE_URL` in
+`connect-src`; rebuild or restart after changing it. Development mode adds
+`'unsafe-eval'` and websockets for Next.js HMR. The policy and header list
+live in `security-headers.mjs` and are wired in `next.config.mjs`. See
+`docs/task10-audit.md`.
+
 ## Checks
 
 ```bash

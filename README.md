@@ -106,6 +106,13 @@ the frontend image after changing it, since it is baked in at build time).
 - **CORS:** origins come from `CORS_ALLOW_ORIGINS`; production rejects `*`
   and localhost origins. `Retry-After` and `X-Request-ID` are exposed to
   allowed origins.
+- **Frontend headers (Task 10):** every Next.js route returns
+  `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`,
+  `Permissions-Policy`, `Cross-Origin-Opener-Policy`,
+  `Cross-Origin-Resource-Policy`, and a `Content-Security-Policy` that allows
+  the `NEXT_PUBLIC_API_BASE_URL` origin. Production adds
+  `Strict-Transport-Security` and `upgrade-insecure-requests`, and
+  `X-Powered-By` is disabled. See `docs/task10-audit.md`.
 
 ## API rate limiting
 
@@ -161,6 +168,7 @@ npm run typecheck && npm run lint && npm test
   demo-only, missing, and production blockers.
 - `docs/task9-audit.md` — production hardening: security headers, trusted
   hosts, request size limit, cookie/CORS settings, tests, and limits.
+- `docs/task10-audit.md` — frontend security headers and CSP.
 - `docs/github-webhooks.md` — webhook receipt lifecycle, worker, AI review,
   and publishing behavior.
 - `docs/github-app-authentication.md`, `docs/github-installation-sync.md` —
