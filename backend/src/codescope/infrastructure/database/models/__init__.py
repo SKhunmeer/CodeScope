@@ -10,6 +10,7 @@ from codescope.infrastructure.database.models.pull_request_file import PullReque
 from codescope.infrastructure.database.models.pull_request_review import PullRequestReview, ReviewFinding
 from codescope.infrastructure.database.models.pull_request_review_publication import PullRequestReviewPublication
 from codescope.infrastructure.database.models.repository import Repository
+from codescope.infrastructure.database.models.repository_index import CodeChunk, RepositoryIndex
 from codescope.infrastructure.database.models.user import User
 
 __all__ = [
@@ -20,6 +21,8 @@ __all__ = [
     "GitHubInstallation",
     "GitHubWebhookReceipt",
     "Repository",
+    "RepositoryIndex",
+    "CodeChunk",
     "PullRequest",
     "PullRequestFile",
     "PullRequestReview",

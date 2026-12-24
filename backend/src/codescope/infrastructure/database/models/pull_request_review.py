@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import (
     BigInteger,
+    Boolean,
     CheckConstraint,
     DateTime,
     ForeignKey,
@@ -173,6 +174,19 @@ class PullRequestReview(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     # Raw structured provider output kept for audit. JSONB on PostgreSQL;
     # plain JSON elsewhere (SQLite tests) via a variant.
     raw_output: Mapped[dict[str, Any] | None] = mapped_column(
+        JSON().with_variant(JSONB, "postgresql"),
+        nullable=True,
+    )
+    # Task 11 RAG metadata: whether repository context was retrieved for
+    # this review, how many chunks were injected, and a bounded source
+    # list (chunk id, file, line range, similarity). No chunk bodies.
+    rag_enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
+    rag_chunk_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    rag_sources: Mapped[list[dict[str, Any]] | None] = mapped_column(
         JSON().with_variant(JSONB, "postgresql"),
         nullable=True,
     )

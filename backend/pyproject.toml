@@ -34,6 +34,8 @@ dependencies = [
     "opentelemetry-instrumentation-sqlalchemy>=0.48b0",
     "opentelemetry-instrumentation-redis>=0.48b0",
     "prometheus-client>=0.20",
+    "pgvector>=0.3.0",
+    "langsmith>=0.1.0",
 ]
 
 [project.scripts]

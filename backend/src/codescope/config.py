@@ -257,6 +257,119 @@ class Settings(BaseSettings):
         description="Max summary body characters (GitHub limit is 65536).",
     )
 
+    # ------------------------------------------------------------------ #
+    # RAG: repository indexing and semantic retrieval (Task 11).
+    # Disabled by default like AI review. Requires an OpenAI-compatible
+    # embeddings endpoint (AI_EMBEDDING_MODEL + API key) plus pgvector.
+    # ------------------------------------------------------------------ #
+    rag_enabled: bool = Field(
+        default=False,
+        description="Enable repository indexing and retrieval-augmented AI reviews. Default off.",
+    )
+    ai_embedding_provider: str = Field(
+        default="openai",
+        description="Embedding provider name. Only 'openai' (OpenAI-compatible /embeddings) is supported.",
+    )
+    ai_embedding_model: str = Field(
+        default="",
+        description="Embedding model name, e.g. text-embedding-3-small. Required when RAG is enabled.",
+    )
+    ai_embedding_dimensions: int = Field(
+        default=1536,
+        ge=1,
+        description="Embedding vector dimension. The database schema stores vector(1536).",
+    )
+    ai_embedding_api_key: str | None = Field(
+        default=None,
+        description="Optional embedding API key; falls back to AI_API_KEY. Never log or expose this value.",
+    )
+    ai_embedding_base_url: str | None = Field(
+        default=None,
+        description="Optional OpenAI-compatible embeddings base URL. Defaults to AI_API_BASE_URL for openai or OpenAI.",
+    )
+    ai_embedding_batch_size: int = Field(
+        default=64,
+        ge=1,
+        le=1000,
+        description="Maximum texts sent in one embeddings request.",
+    )
+    rag_chunk_max_chars: int = Field(
+        default=2400,
+        ge=200,
+        le=50000,
+        description="Maximum characters per code chunk.",
+    )
+    rag_chunk_overlap_chars: int = Field(
+        default=200,
+        ge=0,
+        le=5000,
+        description="Character overlap between consecutive chunks of one file.",
+    )
+    rag_max_file_bytes: int = Field(
+        default=200000,
+        ge=1000,
+        description="Repository files larger than this many bytes are skipped during indexing.",
+    )
+    rag_max_files_per_repository: int = Field(
+        default=2000,
+        ge=1,
+        le=50000,
+        description="Maximum files indexed per repository run.",
+    )
+    rag_top_k: int = Field(
+        default=8,
+        ge=1,
+        le=50,
+        description="Number of repository chunks retrieved per pull request review.",
+    )
+    rag_min_similarity: float = Field(
+        default=0.25,
+        ge=0.0,
+        le=1.0,
+        description="Minimum cosine similarity (1 - cosine distance) for a retrieved chunk.",
+    )
+    rag_max_context_chars: int = Field(
+        default=12000,
+        ge=500,
+        description="Total character budget for retrieved context injected into a review prompt.",
+    )
+    rag_index_max_attempts: int = Field(
+        default=3,
+        ge=1,
+        le=20,
+        description="Maximum indexing attempts per queued index request before it is marked failed.",
+    )
+
+    # ------------------------------------------------------------------ #
+    # LangSmith tracing for the AI/RAG pipeline (Task 11). Optional.
+    # ------------------------------------------------------------------ #
+    langsmith_tracing: bool = Field(
+        default=False,
+        description="Send AI/RAG review traces to LangSmith. Default off.",
+    )
+    langsmith_api_key: str | None = Field(
+        default=None,
+        description="LangSmith API key. Required when LANGSMITH_TRACING=true. Never log or expose this value.",
+    )
+    langsmith_project: str = Field(
+        default="codescope",
+        description="LangSmith project name for review traces.",
+    )
+    langsmith_endpoint: str | None = Field(
+        default=None,
+        description="Optional LangSmith API endpoint override (defaults to the LangSmith SDK default).",
+    )
+    ai_input_cost_per_million_usd: float | None = Field(
+        default=None,
+        ge=0.0,
+        description="Optional input token price per 1M tokens for estimated cost reports. Unset = not computed.",
+    )
+    ai_output_cost_per_million_usd: float | None = Field(
+        default=None,
+        ge=0.0,
+        description="Optional output token price per 1M tokens for estimated cost reports. Unset = not computed.",
+    )
+
     # Dashboard session auth (Task 7). The secret signs session
     # cookies. Unset = login fails closed (503). Never log it.
     dashboard_session_secret: str | None = Field(
@@ -398,6 +511,23 @@ class Settings(BaseSettings):
         entries = [part.strip().lower() for part in v.split(",") if part.strip()]
         return ",".join(dict.fromkeys(entries))
 
+    @field_validator("ai_embedding_dimensions")
+    @classmethod
+    def validate_embedding_dimensions(cls, v: int) -> int:
+        if v != 1536:
+            raise ValueError(
+                "ai_embedding_dimensions must be 1536: the code_chunks.embedding column is vector(1536)"
+            )
+        return v
+
+    @field_validator("ai_embedding_provider")
+    @classmethod
+    def validate_embedding_provider(cls, v: str) -> str:
+        value = v.strip().lower()
+        if value != "openai":
+            raise ValueError("ai_embedding_provider must be 'openai' (OpenAI-compatible /embeddings)")
+        return value
+
     @field_validator("dashboard_cookie_samesite")
     @classmethod
     def validate_dashboard_cookie_samesite(cls, v: str) -> str:
@@ -441,6 +571,13 @@ class Settings(BaseSettings):
                 lowered = origin.lower()
                 if "*" in lowered or "localhost" in lowered or "127.0.0.1" in lowered:
                     raise ValueError("CORS_ALLOW_ORIGINS must list real origins, not '*' or localhost, in production")
+            if self.rag_enabled:
+                if not self.ai_embedding_model.strip():
+                    raise ValueError("AI_EMBEDDING_MODEL must be set when RAG_ENABLED=true")
+                if not (self.ai_embedding_api_key or self.ai_api_key):
+                    raise ValueError("AI_API_KEY or AI_EMBEDDING_API_KEY must be set when RAG_ENABLED=true")
+            if self.langsmith_tracing and not self.langsmith_api_key:
+                raise ValueError("LANGSMITH_API_KEY must be set when LANGSMITH_TRACING=true")
             for label, url in (("DATABASE_URL", self.database_url_str), ("REDIS_URL", self.redis_url_str)):
                 password = url.split("://", 1)[1].rsplit("@", 1)[0].split(":", 1)[-1] if "@" in url.split("://", 1)[1] else ""
                 if password.lower() in _PLACEHOLDER_SECRETS or not password:
