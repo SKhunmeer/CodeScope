@@ -26,7 +26,9 @@ HTTP status mapping (shared with the token exchanger's rules):
 from __future__ import annotations
 
 import asyncio
+import base64
 import random
+from urllib.parse import quote
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
@@ -110,6 +112,33 @@ class GitHubPullRequestFilesResult:
     files: list[GitHubPullRequestFileData]
     truncated: bool = False
     expected_total: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class GitHubBranchHead:
+    """Head commit and tree SHA for a repository branch."""
+
+    commit_sha: str
+    tree_sha: str
+
+
+@dataclass(frozen=True, slots=True)
+class GitHubTreeEntry:
+    """One entry of a recursive Git tree."""
+
+    path: str
+    entry_type: str  # blob | tree | commit
+    sha: str
+    size: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class GitHubTreeResult:
+    """A recursive Git tree listing, with the truncation flag GitHub sends."""
+
+    tree_sha: str
+    entries: list[GitHubTreeEntry]
+    truncated: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -320,6 +349,105 @@ class GitHubInstallationClient:
                 break
             page += 1
         return collected
+
+    async def get_branch_head(self, full_name: str, branch: str) -> GitHubBranchHead:
+        """Resolve a branch name to its head commit SHA and root tree SHA."""
+        owner_repo = self._validate_full_name(full_name)
+        branch_name = (branch or "").strip()
+        if not branch_name:
+            raise GitHubAppConfigError("branch name is required")
+        data, _ = await self._get_json(
+            f"/repos/{owner_repo}/branches/{quote(branch_name, safe='')}"
+        )
+        if not isinstance(data, dict):
+            raise GitHubTransientError("GitHub branch response malformed")
+        commit = data.get("commit")
+        if not isinstance(commit, dict):
+            raise GitHubTransientError("GitHub branch response missing commit")
+        commit_sha = commit.get("sha")
+        inner = commit.get("commit")
+        tree = inner.get("tree") if isinstance(inner, dict) else None
+        tree_sha = tree.get("sha") if isinstance(tree, dict) else None
+        if not isinstance(commit_sha, str) or not commit_sha or not isinstance(tree_sha, str) or not tree_sha:
+            raise GitHubTransientError("GitHub branch response missing SHAs")
+        return GitHubBranchHead(commit_sha=commit_sha, tree_sha=tree_sha)
+
+    async def get_repository_tree(self, full_name: str, tree_sha: str) -> GitHubTreeResult:
+        """Fetch the full recursive Git tree for one tree SHA.
+
+        Raises when GitHub reports truncation instead of returning a partial
+        listing; callers must not treat a truncated tree as complete.
+        """
+        owner_repo = self._validate_full_name(full_name)
+        ref = (tree_sha or "").strip()
+        if not ref:
+            raise GitHubAppConfigError("tree SHA is required")
+        data, _ = await self._get_json(
+            f"/repos/{owner_repo}/git/trees/{ref}",
+            params={"recursive": "1"},
+        )
+        if not isinstance(data, dict):
+            raise GitHubTransientError("GitHub tree response malformed")
+        tree = data.get("tree")
+        sha = data.get("sha")
+        if not isinstance(tree, list) or not isinstance(sha, str) or not sha:
+            raise GitHubTransientError("GitHub tree response missing entries")
+        entries: list[GitHubTreeEntry] = []
+        for item in tree:
+            if not isinstance(item, dict):
+                raise GitHubTransientError("GitHub tree entry malformed")
+            path = item.get("path")
+            entry_type = item.get("type")
+            entry_sha = item.get("sha")
+            if (
+                not isinstance(path, str) or not path
+                or not isinstance(entry_type, str) or not entry_type
+                or not isinstance(entry_sha, str) or not entry_sha
+            ):
+                raise GitHubTransientError("GitHub tree entry missing fields")
+            size = item.get("size")
+            entries.append(
+                GitHubTreeEntry(
+                    path=path,
+                    entry_type=entry_type,
+                    sha=entry_sha,
+                    size=size if isinstance(size, int) and size >= 0 else None,
+                )
+            )
+        return GitHubTreeResult(
+            tree_sha=sha,
+            entries=entries,
+            truncated=bool(data.get("truncated") is True),
+        )
+
+    async def get_blob_text(self, full_name: str, blob_sha: str) -> str | None:
+        """Fetch one Git blob and decode it as UTF-8 text.
+
+        Returns None for content that is not valid UTF-8 (binary). API
+        failures still raise so callers can distinguish binary skips from
+        fetch failures.
+        """
+        owner_repo = self._validate_full_name(full_name)
+        sha = (blob_sha or "").strip()
+        if not sha:
+            raise GitHubAppConfigError("blob SHA is required")
+        data, _ = await self._get_json(f"/repos/{owner_repo}/git/blobs/{sha}")
+        if not isinstance(data, dict):
+            raise GitHubTransientError("GitHub blob response malformed")
+        encoding = data.get("encoding")
+        content = data.get("content")
+        if encoding != "base64" or not isinstance(content, str):
+            raise GitHubTransientError("GitHub blob response missing base64 content")
+        try:
+            raw = base64.b64decode(content)
+        except Exception as exc:  # noqa: BLE001
+            raise GitHubTransientError("GitHub blob content is not valid base64") from exc
+        if b"\x00" in raw:
+            return None
+        try:
+            return raw.decode("utf-8")
+        except UnicodeDecodeError:
+            return None
 
     async def get_pull_request(self, full_name: str, number: int) -> GitHubPullRequestData:
         """Fetch one pull request by number. Raises on any failure."""
