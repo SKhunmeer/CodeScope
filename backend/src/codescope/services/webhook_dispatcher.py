@@ -102,6 +102,7 @@ class WebhookDispatcher:
         pr_review_service: PullRequestReviewService | None = None,
         publishing_enabled: bool = False,
         publishing_max_attempts: int = 5,
+        index_queue_enabled: bool = False,
         client_factory: Callable[[str], Any] | None = None,
     ) -> None:
         self._lifecycle = lifecycle_service or GitHubInstallationService(
@@ -117,6 +118,7 @@ class WebhookDispatcher:
         self._pr_reviews = pr_review_service  # None = AI review disabled
         self._publishing_enabled = publishing_enabled
         self._publishing_max_attempts = publishing_max_attempts
+        self._index_queue_enabled = index_queue_enabled
 
     # -- payload helpers ------------------------------------------------- #
 
@@ -216,7 +218,85 @@ class WebhookDispatcher:
         await self._sync.sync_installation_repositories(
             session, organization_id=row.organization_id, installation_row_id=row.id
         )
+        if self._index_queue_enabled:
+            await self._enqueue_installation_repositories(
+                session, organization_id=row.organization_id, installation_row_id=row.id
+            )
         return DispatchOutcome(COMPLETED, f"repositories_{action}_synced")
+
+    async def _handle_push(self, session: AsyncSession, receipt: ClaimedReceipt) -> DispatchOutcome:
+        """Queue indexing for the pushed default branch of a known repository."""
+        from sqlalchemy import select as _select
+
+        from codescope.infrastructure.database.models import Repository
+        from codescope.services.repository_index_queue import (
+            IndexQueueError,
+            enqueue_repository_index,
+        )
+
+        row = await self._resolve_installation(session, self._github_installation_id(receipt))
+        block = receipt.payload.get("repository")
+        full_name = block.get("full_name") if isinstance(block, dict) else None
+        if not isinstance(full_name, str) or not full_name:
+            raise PermanentProcessingError("malformed_push_payload")
+        repo = (
+            await session.execute(
+                _select(Repository).where(
+                    Repository.organization_id == row.organization_id,
+                    Repository.github_installation_id == row.id,
+                    Repository.full_name == full_name,
+                    Repository.repository_status == "active",
+                )
+            )
+        ).scalar_one_or_none()
+        if repo is None:
+            raise UnknownRepositoryError("push_unknown_repository")
+        try:
+            await enqueue_repository_index(
+                session, organization_id=row.organization_id, repository_id=repo.id
+            )
+        except IndexQueueError as exc:
+            raise PermanentProcessingError(f"index_enqueue_{exc.reason}") from exc
+        return DispatchOutcome(COMPLETED, "push_index_queued")
+
+    # -- repository indexing triggers ------------------------------------- #
+
+    async def _enqueue_installation_repositories(
+        self, session: AsyncSession, *, organization_id: Any, installation_row_id: Any
+    ) -> None:
+        """Queue all active repositories of an installation (Task 11).
+
+        Enqueue is idempotent and never disturbs a live index lease. Indexing
+        runs in the separate index worker; this handler stays short.
+        """
+        from sqlalchemy import select as _select
+
+        from codescope.infrastructure.database.models import Repository
+        from codescope.services.repository_index_queue import (
+            IndexQueueError,
+            enqueue_repository_index,
+        )
+
+        rows = list(
+            (
+                await session.execute(
+                    _select(Repository).where(
+                        Repository.organization_id == organization_id,
+                        Repository.github_installation_id == installation_row_id,
+                        Repository.repository_status == "active",
+                    )
+                )
+            ).scalars().all()
+        )
+        for repo in rows:
+            try:
+                await enqueue_repository_index(
+                    session,
+                    organization_id=organization_id,
+                    repository_id=repo.id,
+                )
+            except IndexQueueError as exc:
+                raise PermanentProcessingError(f"index_enqueue_{exc.reason}") from exc
 
     # -- pull request events ---------------------------------------------- #
 
@@ -300,6 +380,8 @@ class WebhookDispatcher:
                 return await self._handle_installation_repositories(session, receipt, action)
             if event == "pull_request":
                 return await self._handle_pull_request(session, receipt, action)
+            if event == "push" and self._index_queue_enabled:
+                return await self._handle_push(session, receipt)
             # Everything else (ping, push, ...) has no handler yet.
             # Prepared for future handlers, ignored for now.
             raise UnsupportedEventError(f"unsupported_event:{event}")

@@ -42,6 +42,30 @@ def build_worker(settings: Settings) -> WebhookWorker:
     # Task 4: AI review is settings-gated. When enabled but the provider
     # is not configured, reviews are skipped with a warning instead of
     # failing every webhook receipt.
+    retrieval_service = None
+    if settings.rag_enabled:
+        try:
+            from codescope.ai.embeddings import build_embedding_provider
+            from codescope.rag.retrieval import RetrievalService
+
+            provider = build_embedding_provider(settings)
+            retrieval_service = RetrievalService(
+                provider,
+                top_k=settings.rag_top_k,
+                min_similarity=settings.rag_min_similarity,
+                max_context_chars=settings.rag_max_context_chars,
+            )
+        except Exception as exc:  # noqa: BLE001 - fail-open to metadata-only
+            logger.warning("rag.retrieval_disabled", error_type=type(exc).__name__)
+
+    tracer = None
+    try:
+        from codescope.observability.langsmith_tracing import ReviewTracer
+
+        tracer = ReviewTracer(settings)
+    except Exception as exc:  # noqa: BLE001 - tracing must not block webhooks
+        logger.warning("langsmith.tracing_disabled", error_type=type(exc).__name__)
+
     review_service = None
     if settings.ai_review_enabled:
         try:
@@ -53,6 +77,8 @@ def build_worker(settings: Settings) -> WebhookWorker:
                 max_files=settings.ai_max_files_per_review,
                 max_diff_chars=settings.ai_max_diff_chars,
                 max_patch_chars_per_file=settings.ai_max_patch_chars_per_file,
+                retrieval=retrieval_service,
+                tracer=tracer,
             )
         except Exception as exc:  # noqa: BLE001 - fail-open to metadata-only
             logger.warning(
@@ -77,7 +103,13 @@ def build_worker(settings: Settings) -> WebhookWorker:
             )
         except Exception as exc:  # noqa: BLE001 - fail-open to no publishing
             logger.warning("github.review_publishing_disabled", error_type=type(exc).__name__)
-    dispatcher = WebhookDispatcher(token_service, pr_review_service=review_service, publishing_enabled=settings.github_review_publishing_enabled, publishing_max_attempts=settings.webhook_worker_max_attempts)
+    dispatcher = WebhookDispatcher(
+        token_service,
+        pr_review_service=review_service,
+        publishing_enabled=settings.github_review_publishing_enabled,
+        publishing_max_attempts=settings.webhook_worker_max_attempts,
+        index_queue_enabled=settings.rag_enabled,
+    )
     return WebhookWorker(engine_mod._session_factory, dispatcher, WorkerConfig.from_settings(settings), publishing_service=publishing_service)  # noqa: SLF001
 
 

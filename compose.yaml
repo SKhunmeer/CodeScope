@@ -75,6 +75,26 @@ services:
     profiles:
       - worker
 
+  index-worker:
+    build:
+      context: ./backend
+    command: ["codescope-index-worker"]
+    env_file:
+      - .env
+    environment:
+      ENVIRONMENT: ${ENVIRONMENT:-development}
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-codescope}:${POSTGRES_PASSWORD:-changeme}@postgres:5432/${POSTGRES_DB:-codescope}
+      REDIS_URL: redis://redis:6379/0
+      RAG_ENABLED: ${RAG_ENABLED:-false}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+    profiles:
+      - index-worker
+
   frontend:
     build:
       context: ./frontend

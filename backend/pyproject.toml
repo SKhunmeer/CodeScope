@@ -41,6 +41,7 @@ dependencies = [
 [project.scripts]
 codescope = "codescope:main"
 codescope-webhook-worker = "codescope.webhook_worker:main"
+codescope-index-worker = "codescope.index_worker:main"
 
 [project.optional-dependencies]
 dev = [
