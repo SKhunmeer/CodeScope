@@ -26,6 +26,7 @@ from codescope.infrastructure.database.models import (
     PullRequestReview,
     Repository,
 )
+from codescope.observability import metrics as metrics_mod
 from codescope.rag.retrieval import RetrievalError, RetrievedChunk
 from codescope.services.pull_request_reviews import PullRequestReviewService
 
@@ -185,6 +186,11 @@ async def pr_session():
     await engine.dispose()
 
 
+def _metric(name: str, labels: dict[str, str] | None = None) -> float:
+    assert metrics_mod.init_metrics() is metrics_mod.REGISTRY
+    return metrics_mod.REGISTRY.get_sample_value(name, labels) or 0.0
+
+
 def _source_chunk() -> RetrievedChunk:
     return RetrievedChunk(
         chunk_id=uuid.uuid4(),
@@ -226,6 +232,10 @@ async def test_prepare_review_prompt_context_stats_and_escaping(pr_session) -> N
 
 async def test_review_injects_retrieved_context_and_persists_metadata(pr_session) -> None:
     session, org, pr = pr_session
+    available_before = _metric("codescope_rag_review_context_total", {"outcome": "available"})
+    chunks_before = _metric("codescope_rag_review_chunks_count")
+    duration_before = _metric("codescope_rag_review_context_duration_seconds_count")
+    completed_before = _metric("codescope_ai_reviews_total", {"outcome": "completed"})
     provider = FakeProvider()
     retrieval = FakeRetrieval([_source_chunk()])
     tracer = FakeTracer()
@@ -255,10 +265,15 @@ async def test_review_injects_retrieved_context_and_persists_metadata(pr_session
         "repository_retrieval", "prompt_build", "llm_review", "output_validation",
     ]
     assert tracer.trace.ended_with["outputs"]["context_chunks"] == 1
+    assert _metric("codescope_rag_review_context_total", {"outcome": "available"}) == available_before + 1
+    assert _metric("codescope_rag_review_chunks_count") == chunks_before + 1
+    assert _metric("codescope_rag_review_context_duration_seconds_count") == duration_before + 1
+    assert _metric("codescope_ai_reviews_total", {"outcome": "completed"}) == completed_before + 1
 
 
 async def test_retrieval_failure_is_fail_open(pr_session) -> None:
     session, org, pr = pr_session
+    failed_before = _metric("codescope_rag_review_context_total", {"outcome": "failed"})
     provider = FakeProvider()
     retrieval = FakeRetrieval(error=RetrievalError("embedding_rate_limited", retry_after_seconds=2))
     outcome = await PullRequestReviewService(
@@ -270,10 +285,22 @@ async def test_retrieval_failure_is_fail_open(pr_session) -> None:
     assert outcome.review.rag_chunk_count == 0
     assert outcome.review.rag_sources is None
     assert "<<<CODESCOPE_UNTRUSTED_REPOSITORY_CONTEXT>>>" not in provider.calls[0][1]
+    assert _metric("codescope_rag_review_context_total", {"outcome": "failed"}) == failed_before + 1
+
+
+async def test_empty_retrieval_records_empty_context_outcome(pr_session) -> None:
+    session, org, pr = pr_session
+    empty_before = _metric("codescope_rag_review_context_total", {"outcome": "empty"})
+    outcome = await PullRequestReviewService(
+        FakeProvider(), retrieval=FakeRetrieval([]), tracer=FakeTracer()
+    ).review_pull_request(session, pull_request=pr, organization_id=org.id)
+    assert outcome.review.rag_chunk_count == 0
+    assert _metric("codescope_rag_review_context_total", {"outcome": "empty"}) == empty_before + 1
 
 
 async def test_review_without_retrieval_has_no_context_block(pr_session) -> None:
     session, org, pr = pr_session
+    disabled_before = _metric("codescope_rag_review_context_total", {"outcome": "disabled"})
     provider = FakeProvider()
     outcome = await PullRequestReviewService(provider).review_pull_request(
         session, pull_request=pr, organization_id=org.id
@@ -281,6 +308,7 @@ async def test_review_without_retrieval_has_no_context_block(pr_session) -> None
     assert outcome.review.rag_enabled is False
     assert outcome.review.rag_chunk_count == 0
     assert "<<<CODESCOPE_UNTRUSTED_REPOSITORY_CONTEXT>>>" not in provider.calls[0][1]
+    assert _metric("codescope_rag_review_context_total", {"outcome": "disabled"}) == disabled_before + 1
 
 
 async def test_duplicate_review_does_not_rollback_pr_writes(pr_session) -> None:

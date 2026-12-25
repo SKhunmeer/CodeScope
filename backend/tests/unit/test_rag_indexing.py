@@ -30,6 +30,7 @@ from codescope.integrations.github.api_client import (
     GitHubTreeEntry,
     GitHubTreeResult,
 )
+from codescope.observability import metrics as metrics_mod
 from codescope.services.repository_indexing import (
     IndexPermanentError,
     IndexTransientError,
@@ -195,8 +196,16 @@ async def _chunks(session: AsyncSession, org_id: uuid.UUID, repo_id: uuid.UUID) 
     )
 
 
+def _metric(name: str, labels: dict[str, str] | None = None) -> float:
+    assert metrics_mod.init_metrics() is metrics_mod.REGISTRY
+    return metrics_mod.REGISTRY.get_sample_value(name, labels) or 0.0
+
+
 async def test_full_index_and_incremental_noop(seeded) -> None:
     session, org, other_org, repo, other_repo = seeded
+    ok_runs_before = _metric("codescope_rag_index_runs_total", {"outcome": "ok"})
+    files_before = _metric("codescope_rag_index_files_processed_total")
+    chunks_before = _metric("codescope_rag_index_chunks_processed_total")
     files = {
         "src/app.py": "def main():\n    return 42\n",
         "README.md": "not source",
@@ -214,6 +223,15 @@ async def test_full_index_and_incremental_noop(seeded) -> None:
     assert report.files_seen == 1
     assert report.files_indexed == 1
     assert report.chunks_written >= 1
+    assert _metric("codescope_rag_index_runs_total", {"outcome": "ok"}) == ok_runs_before + 1
+    assert (
+        _metric("codescope_rag_index_files_processed_total")
+        == files_before + report.files_indexed
+    )
+    assert (
+        _metric("codescope_rag_index_chunks_processed_total")
+        == chunks_before + report.chunks_written
+    )
     assert report.commit_sha == "c" * 40
     assert github.closed
     chunks = await _chunks(session, org.id, repo.id)
@@ -276,10 +294,12 @@ async def test_truncated_tree_is_permanent_and_keeps_old_index(seeded) -> None:
         session, organization_id=org.id, repository_id=repo.id
     )
     before = await _chunks(session, org.id, repo.id)
+    error_runs_before = _metric("codescope_rag_index_runs_total", {"outcome": "error"})
     with pytest.raises(IndexPermanentError, match="repository_tree_truncated"):
         await _service(
             FakeGitHubClient({"src/a.py": "a = 2\n"}, truncated=True), FakeEmbeddings()
         ).index_repository(session, organization_id=org.id, repository_id=repo.id)
+    assert _metric("codescope_rag_index_runs_total", {"outcome": "error"}) == error_runs_before + 1
     assert len(await _chunks(session, org.id, repo.id)) == len(before)
 
 

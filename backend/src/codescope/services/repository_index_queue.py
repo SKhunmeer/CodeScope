@@ -37,6 +37,7 @@ from codescope.infrastructure.database.models.repository_index import (
     INDEX_INDEXING,
     INDEX_QUEUED,
 )
+from codescope.observability.metrics import record_rag_index_submitted
 
 
 class IndexQueueError(Exception):
@@ -114,6 +115,7 @@ async def enqueue_repository_index(
         )
         session.add(row)
         await session.flush()
+        record_rag_index_submitted()
         return row
 
     lease_expires_at = _as_utc(row.lease_expires_at)
@@ -137,6 +139,7 @@ async def enqueue_repository_index(
     row.next_retry_at = None
     row.last_error = None
     await session.flush()
+    record_rag_index_submitted()
     return row
 
 

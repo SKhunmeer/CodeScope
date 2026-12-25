@@ -58,7 +58,7 @@ from codescope.integrations.github_app.errors import (
     GitHubTransientError,
 )
 from codescope.observability.logging import get_logger
-from codescope.observability.metrics import record_rag_index_run
+from codescope.observability.metrics import record_rag_index_processed, record_rag_index_run
 from codescope.rag.chunking import chunk_file, is_indexable_path
 from codescope.services import tenant_repos
 
@@ -194,11 +194,13 @@ class RepositoryIndexService:
             report = await self._run(
                 session, organization_id=organization_id, repository_id=repository_id
             )
-        except IndexingError:
+        except Exception:
+            # Include unexpected failures so no index run goes uncounted.
             record_rag_index_run("error", time.monotonic() - started)
             raise
         report.duration_seconds = time.monotonic() - started
         record_rag_index_run("ok", report.duration_seconds)
+        record_rag_index_processed(files=report.files_indexed, chunks=report.chunks_written)
         return report
 
     async def _run(

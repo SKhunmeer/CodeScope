@@ -32,7 +32,8 @@ _REQUEST_ID_HEADERS = ("x-request-id", "x-correlation-id")
 def _route_template(scope: dict[str, Any]) -> str:
     route = scope.get("route")
     path = getattr(route, "path", None) if route is not None else None
-    return path or scope.get("path", "unknown")
+    # Unmatched routes (404s) must not put raw user-supplied paths in labels.
+    return path or "unknown"
 
 
 class CorrelationMiddleware:

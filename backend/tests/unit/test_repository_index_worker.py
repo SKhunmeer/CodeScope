@@ -20,6 +20,7 @@ from codescope.infrastructure.database.models import (
     Repository,
     RepositoryIndex,
 )
+from codescope.observability import metrics as metrics_mod
 from codescope.services import repository_index_queue as queue
 from codescope.services.repository_index_worker import (
     IndexWorkerConfig,
@@ -151,6 +152,10 @@ async def _index_row(session: AsyncSession, repo_id: uuid.UUID) -> RepositoryInd
 
 async def test_enqueue_rules_and_tenant_isolation(seeded) -> None:
     factory, org, other, _, repo, _, other_repo = seeded
+    assert metrics_mod.init_metrics() is metrics_mod.REGISTRY
+    submitted_before = (
+        metrics_mod.REGISTRY.get_sample_value("codescope_rag_index_jobs_submitted_total") or 0.0
+    )
     async with factory() as session:
         with pytest.raises(queue.IndexQueueError, match="repository_not_found"):
             await queue.enqueue_repository_index(
@@ -211,6 +216,11 @@ async def test_enqueue_rules_and_tenant_isolation(seeded) -> None:
             await queue.enqueue_repository_index(
                 session, organization_id=org.id, repository_id=repo.id, now=NOW
             )
+
+    # One new job and one requeued job after lease expiry.
+    assert (
+        metrics_mod.REGISTRY.get_sample_value("codescope_rag_index_jobs_submitted_total") or 0.0
+    ) == submitted_before + 2
 
 
 async def test_claim_stale_recovery_retry_and_terminal_failure(seeded) -> None:

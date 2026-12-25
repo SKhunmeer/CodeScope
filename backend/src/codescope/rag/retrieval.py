@@ -120,22 +120,22 @@ class RetrievalService:
         try:
             vectors = await self._provider.embed_texts([text])
         except AIProviderRateLimitError as exc:
-            record_rag_retrieval("embedding_rate_limited")
+            record_rag_retrieval("embedding_rate_limited", time.monotonic() - started)
             raise RetrievalError("embedding_rate_limited", retry_after_seconds=exc.retry_after_seconds) from exc
         except AIProviderTransientError as exc:
-            record_rag_retrieval("embedding_transient_error")
+            record_rag_retrieval("embedding_transient_error", time.monotonic() - started)
             raise RetrievalError("embedding_transient_error") from exc
         except AIProviderError as exc:
-            record_rag_retrieval("embedding_error")
+            record_rag_retrieval("embedding_error", time.monotonic() - started)
             raise RetrievalError("embedding_error") from exc
         if len(vectors) != 1 or len(vectors[0]) != self._provider.dimensions:
-            record_rag_retrieval("embedding_invalid")
+            record_rag_retrieval("embedding_invalid", time.monotonic() - started)
             raise RetrievalError("embedding_invalid")
         query_vector = vectors[0]
 
         dialect = session.bind.dialect.name if session.bind is not None else "postgresql"
         if dialect != "postgresql":
-            record_rag_retrieval("unsupported_dialect")
+            record_rag_retrieval("unsupported_dialect", time.monotonic() - started)
             raise RetrievalError("unsupported_dialect")
 
         distance = CodeChunk.embedding.cosine_distance(query_vector)
@@ -179,7 +179,12 @@ class RetrievalService:
             used_chars += len(content)
 
         elapsed = time.monotonic() - started
-        record_rag_retrieval("ok", elapsed)
+        record_rag_retrieval(
+            "ok",
+            elapsed,
+            chunks=len(results),
+            similarities=[chunk.similarity for chunk in results],
+        )
         logger.info(
             "rag.retrieval_complete",
             organization_id=str(organization_id),

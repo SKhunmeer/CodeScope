@@ -66,7 +66,7 @@ from codescope.infrastructure.database.models.pull_request_review import (
     REVIEW_COMPLETED,
 )
 from codescope.observability.logging import get_logger
-from codescope.observability.metrics import record_ai_review
+from codescope.observability.metrics import record_ai_review, record_rag_review_context
 from codescope.rag.retrieval import RetrievalError, RetrievalService, RetrievedChunk
 from codescope.services.webhook_processing_errors import (
     PermanentProcessingError,
@@ -203,6 +203,7 @@ class PullRequestReviewService:
                 if trace is not None
                 else None
             )
+            context_started = time.monotonic()
             try:
                 retrieved = await self._retrieval.retrieve(
                     session,
@@ -218,6 +219,17 @@ class PullRequestReviewService:
                     pull_request_id=str(pull_request.id),
                     reason=exc.reason,
                 )
+            context_elapsed = time.monotonic() - context_started
+            if retrieval_error is not None:
+                record_rag_review_context(
+                    "failed", chunks=len(retrieved), duration_seconds=context_elapsed
+                )
+            else:
+                record_rag_review_context(
+                    "available" if retrieved else "empty",
+                    chunks=len(retrieved),
+                    duration_seconds=context_elapsed,
+                )
             if retrieval_span is not None:
                 retrieval_span.end(
                     outputs={
@@ -226,6 +238,8 @@ class PullRequestReviewService:
                     },
                     error=retrieval_error,
                 )
+        else:
+            record_rag_review_context("disabled", chunks=0)
 
         prepared = prepare_review_prompt(
             pull_request,
