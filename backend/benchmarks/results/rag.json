@@ -1,0 +1,251 @@
+{
+  "benchmark": "rag_retrieval_and_evaluation",
+  "dataset": {
+    "corpus_chunks": 39,
+    "description": "Small synthetic repository corpus and graded queries for reproducible pgvector retrieval evaluation. Not real GitHub code.",
+    "embedding_dimensions": 1536,
+    "embedding_model": "benchmark-hash-v1",
+    "graded_relevance_pairs": 33,
+    "name": "codescope-rag-eval-v1",
+    "queries": 12
+  },
+  "default_config_retrieval_latency_ms": {
+    "count": 60,
+    "max_ms": 1.206,
+    "mean_ms": 0.866,
+    "min_ms": 0.685,
+    "p50_ms": 0.869,
+    "p95_ms": 0.98,
+    "p99_ms": 1.206
+  },
+  "environment": {
+    "architecture": "arm64",
+    "concurrency": 1,
+    "cpu_count": 8,
+    "database_dialect": "postgresql+pgvector",
+    "database_host": "localhost:5433",
+    "external_apis": "none (deterministic offline test doubles for GitHub, embeddings, LLM)",
+    "methodology": "Real RetrievalService + pgvector cosine query on PostgreSQL, seeded with the fixed synthetic JSON dataset. Queries evaluated with top_k=5, min_similarity=0.0, and a large char budget to isolate ranking quality. Latency measured with time.perf_counter around retrieve(), nearest-rank percentiles; warmup excluded. Recall@5/Precision@5/MRR@5 are macro-averaged over all queries. Embeddings come from the offline deterministic hashed-lexical test double, so relevance scores reflect lexical retrieval mechanics, NOT production semantic embedding quality.",
+    "platform": "macOS-26.5.2-arm64-arm-64bit",
+    "postgres_version": "PostgreSQL 17.12 (Debian 17.12-1.pgdg13+1) on aarch64-unknown-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit",
+    "python_version": "3.12.16",
+    "recorded_at_utc": "2026-12-25T15:31:31.456254+00:00",
+    "redis_host": "localhost:6380",
+    "redis_version": "7.4.12"
+  },
+  "parameters": {
+    "min_similarity": 0.0,
+    "repeats_per_query": 5,
+    "top_k": 5,
+    "total_eval_queries": 60,
+    "warmup_queries": 2
+  },
+  "per_query": [
+    {
+      "first_relevant_rank": 1,
+      "hits_at_5": 3,
+      "latency_ms": {
+        "count": 5,
+        "max_ms": 1.319,
+        "mean_ms": 1.176,
+        "min_ms": 1.098,
+        "p50_ms": 1.151,
+        "p95_ms": 1.319,
+        "p99_ms": 1.319
+      },
+      "query_id": "q-ratelimit",
+      "relevant_count": 3,
+      "returned_count": 5
+    },
+    {
+      "first_relevant_rank": 1,
+      "hits_at_5": 3,
+      "latency_ms": {
+        "count": 5,
+        "max_ms": 1.203,
+        "mean_ms": 1.127,
+        "min_ms": 1.093,
+        "p50_ms": 1.11,
+        "p95_ms": 1.203,
+        "p99_ms": 1.203
+      },
+      "query_id": "q-signature",
+      "relevant_count": 3,
+      "returned_count": 5
+    },
+    {
+      "first_relevant_rank": 1,
+      "hits_at_5": 3,
+      "latency_ms": {
+        "count": 5,
+        "max_ms": 1.093,
+        "mean_ms": 1.083,
+        "min_ms": 1.067,
+        "p50_ms": 1.083,
+        "p95_ms": 1.093,
+        "p99_ms": 1.093
+      },
+      "query_id": "q-vector",
+      "relevant_count": 3,
+      "returned_count": 5
+    },
+    {
+      "first_relevant_rank": 1,
+      "hits_at_5": 3,
+      "latency_ms": {
+        "count": 5,
+        "max_ms": 1.289,
+        "mean_ms": 1.16,
+        "min_ms": 1.094,
+        "p50_ms": 1.134,
+        "p95_ms": 1.289,
+        "p99_ms": 1.289
+      },
+      "query_id": "q-queue",
+      "relevant_count": 3,
+      "returned_count": 5
+    },
+    {
+      "first_relevant_rank": 1,
+      "hits_at_5": 2,
+      "latency_ms": {
+        "count": 5,
+        "max_ms": 1.989,
+        "mean_ms": 1.307,
+        "min_ms": 1.125,
+        "p50_ms": 1.147,
+        "p95_ms": 1.989,
+        "p99_ms": 1.989
+      },
+      "query_id": "q-chunking",
+      "relevant_count": 2,
+      "returned_count": 5
+    },
+    {
+      "first_relevant_rank": 1,
+      "hits_at_5": 3,
+      "latency_ms": {
+        "count": 5,
+        "max_ms": 1.186,
+        "mean_ms": 1.13,
+        "min_ms": 1.096,
+        "p50_ms": 1.125,
+        "p95_ms": 1.186,
+        "p99_ms": 1.186
+      },
+      "query_id": "q-validation",
+      "relevant_count": 3,
+      "returned_count": 5
+    },
+    {
+      "first_relevant_rank": 1,
+      "hits_at_5": 3,
+      "latency_ms": {
+        "count": 5,
+        "max_ms": 1.319,
+        "mean_ms": 1.196,
+        "min_ms": 1.155,
+        "p50_ms": 1.165,
+        "p95_ms": 1.319,
+        "p99_ms": 1.319
+      },
+      "query_id": "q-auth",
+      "relevant_count": 3,
+      "returned_count": 5
+    },
+    {
+      "first_relevant_rank": 1,
+      "hits_at_5": 3,
+      "latency_ms": {
+        "count": 5,
+        "max_ms": 1.157,
+        "mean_ms": 1.141,
+        "min_ms": 1.122,
+        "p50_ms": 1.144,
+        "p95_ms": 1.157,
+        "p99_ms": 1.157
+      },
+      "query_id": "q-metrics",
+      "relevant_count": 3,
+      "returned_count": 5
+    },
+    {
+      "first_relevant_rank": 1,
+      "hits_at_5": 2,
+      "latency_ms": {
+        "count": 5,
+        "max_ms": 1.712,
+        "mean_ms": 1.288,
+        "min_ms": 1.158,
+        "p50_ms": 1.199,
+        "p95_ms": 1.712,
+        "p99_ms": 1.712
+      },
+      "query_id": "q-sync",
+      "relevant_count": 2,
+      "returned_count": 5
+    },
+    {
+      "first_relevant_rank": 1,
+      "hits_at_5": 3,
+      "latency_ms": {
+        "count": 5,
+        "max_ms": 1.199,
+        "mean_ms": 1.186,
+        "min_ms": 1.168,
+        "p50_ms": 1.189,
+        "p95_ms": 1.199,
+        "p99_ms": 1.199
+      },
+      "query_id": "q-tenant",
+      "relevant_count": 3,
+      "returned_count": 5
+    },
+    {
+      "first_relevant_rank": 1,
+      "hits_at_5": 2,
+      "latency_ms": {
+        "count": 5,
+        "max_ms": 1.191,
+        "mean_ms": 1.182,
+        "min_ms": 1.169,
+        "p50_ms": 1.184,
+        "p95_ms": 1.191,
+        "p99_ms": 1.191
+      },
+      "query_id": "q-errors",
+      "relevant_count": 2,
+      "returned_count": 5
+    },
+    {
+      "first_relevant_rank": 1,
+      "hits_at_5": 3,
+      "latency_ms": {
+        "count": 5,
+        "max_ms": 1.227,
+        "mean_ms": 1.175,
+        "min_ms": 1.143,
+        "p50_ms": 1.159,
+        "p95_ms": 1.227,
+        "p99_ms": 1.227
+      },
+      "query_id": "q-publish",
+      "relevant_count": 3,
+      "returned_count": 5
+    }
+  ],
+  "retrieval_latency_ms": {
+    "count": 60,
+    "max_ms": 1.989,
+    "mean_ms": 1.179,
+    "min_ms": 1.067,
+    "p50_ms": 1.153,
+    "p95_ms": 1.319,
+    "p99_ms": 1.989
+  },
+  "scores": {
+    "mrr@5": 1.0,
+    "precision@5": 0.55,
+    "recall@5": 1.0
+  }
+}

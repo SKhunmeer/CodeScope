@@ -1,0 +1,302 @@
+{
+  "name": "codescope-rag-eval-v1",
+  "description": "Small synthetic repository corpus and graded queries for reproducible pgvector retrieval evaluation. Not real GitHub code.",
+  "corpus": [
+    {
+      "id": "ratelimit-1",
+      "path": "api/rate_limit/lua.lua",
+      "language": "lua",
+      "content": "local redis_fixed_window_key = hash_client_ip(cursor) .. policy\nlocal count = redis.call('INCR', key)\nredis.call('EXPIRE', key, window_seconds)\nreturn count, retry_after"
+    },
+    {
+      "id": "ratelimit-2",
+      "path": "api/rate_limit/token_bucket.py",
+      "language": "python",
+      "content": "def check_rate_limit(client_ip_hash, policy):\n    # Fixed window counter stored in Redis with atomic Lua increment.\n    if count > policy.limit:\n        return 429, retry_after_seconds\n    return 200, None"
+    },
+    {
+      "id": "ratelimit-3",
+      "path": "api/rate_limit/policies.py",
+      "language": "python",
+      "content": "RATE_LIMIT_POLICIES = {'login': fixed_window(10, 300), 'register': fixed_window(5, 600)}\n# Client IP and normalized email are hashed before forming the Redis key."
+    },
+    {
+      "id": "webhooksig-1",
+      "path": "integrations/webhook_signature.py",
+      "language": "python",
+      "content": "def verify_signature(raw_body, header, webhook_secret):\n    digest = hmac.new(webhook_secret.encode(), raw_body, hashlib.sha256).hexdigest()\n    expected = 'sha256=' + digest\n    return hmac.compare_digest(expected, header)"
+    },
+    {
+      "id": "webhooksig-2",
+      "path": "integrations/webhook_headers.py",
+      "language": "python",
+      "content": "X_HUB_SIGNATURE_256 = 'x-hub-signature-256'\n# HMAC SHA256 digest over the exact raw payload bytes; unsigned requests return 403."
+    },
+    {
+      "id": "webhooksig-3",
+      "path": "integrations/webhook_ingestion.py",
+      "language": "python",
+      "content": "if not constant_time_compare(signature_header, computed_digest):\n    raise InvalidSignatureError('webhook_signature_mismatch')\nreceipt = store_receipt(delivery_id, event_type, payload)"
+    },
+    {
+      "id": "pgvector-1",
+      "path": "rag/vector_search.py",
+      "language": "python",
+      "content": "distance = CodeChunk.embedding.cosine_distance(query_vector)\nstmt = select(CodeChunk, distance).order_by(distance.asc()).limit(top_k)"
+    },
+    {
+      "id": "pgvector-2",
+      "path": "rag/embedding_config.py",
+      "language": "python",
+      "content": "EMBEDDING_DIMENSIONS = 1536\n# pgvector stores vector(1536); cosine similarity equals 1 - cosine_distance.\n# Queries filter by min_similarity threshold before ordering."
+    },
+    {
+      "id": "pgvector-3",
+      "path": "rag/retrieval.py",
+      "language": "python",
+      "content": "async def retrieve(session, query_vector, top_k=8, min_similarity=0.25):\n    rows = await session.execute(vector_query)\n    return [to_chunk(row) for row in rows if row.similarity >= min_similarity]"
+    },
+    {
+      "id": "indexqueue-1",
+      "path": "services/repository_index_queue.py",
+      "language": "python",
+      "content": "async def enqueue_repository_index(session, org_id, repo_id):\n    # repository_indexes row: pending -> queued, lease_expires_at, attempt_count.\n    return row"
+    },
+    {
+      "id": "indexqueue-2",
+      "path": "services/repository_index_worker.py",
+      "language": "python",
+      "content": "claim_batch uses FOR UPDATE SKIP LOCKED on PostgreSQL.\n# Expired leases become claimable again; exponential backoff on next_retry_at."
+    },
+    {
+      "id": "indexqueue-3",
+      "path": "services/index_backoff.py",
+      "language": "python",
+      "content": "delay = min(max_delay_seconds, initial_delay * 2 ** (attempt_count - 1))\n# Transient failures retry; permanent failures mark the index terminal."
+    },
+    {
+      "id": "chunking-1",
+      "path": "rag/chunking.py",
+      "language": "python",
+      "content": "def chunk_file(path, text, max_chars=2400, overlap_chars=200):\n    # Line-aware splitter with bounded character budget and overlap.\n    yield ChunkData(content, start_line, end_line, symbol)"
+    },
+    {
+      "id": "chunking-2",
+      "path": "rag/file_filters.py",
+      "language": "python",
+      "content": "def is_indexable_path(path):\n    # Skip binaries, lock files, vendor directories, and files over max_file_bytes.\n    return extension in SOURCE_EXTENSIONS"
+    },
+    {
+      "id": "chunking-3",
+      "path": "rag/chunk_metadata.py",
+      "language": "python",
+      "content": "content_hash = sha256(chunk.content)\n# Chunk rows store file_path, chunk_index, start_line, end_line, char_count."
+    },
+    {
+      "id": "aivalidation-1",
+      "path": "ai/validation.py",
+      "language": "python",
+      "content": "def validate_review_output(parsed, reviewed_filenames):\n    # Structured JSON findings checked for severity, category, confidence, filenames.\n    return ValidatedReview(summary, findings, dropped)"
+    },
+    {
+      "id": "aivalidation-2",
+      "path": "ai/prompts.py",
+      "language": "python",
+      "content": "PROMPT_VERSION = 'v1'\nSYSTEM_PROMPT requests JSON findings with line_start, line_end, title, evidence, suggested_fix."
+    },
+    {
+      "id": "aivalidation-3",
+      "path": "ai/providers.py",
+      "language": "python",
+      "content": "async def complete_review(system_prompt, user_prompt):\n    # OpenAI and Anthropic providers return raw text; validation happens downstream.\n    return AIReviewOutput(text, provider_name, model_name)"
+    },
+    {
+      "id": "authsession-1",
+      "path": "api/v1/auth.py",
+      "language": "python",
+      "content": "session_cookie = hmac_signed(user_id, dashboard_session_secret)\n# CSRF double submit requires cookie value to equal X-CSRF-Token header."
+    },
+    {
+      "id": "authsession-2",
+      "path": "services/dashboard_auth.py",
+      "language": "python",
+      "content": "def hash_password(password):\n    # Salted password hash used by register and login.\n    return argon2_or_pbkdf2_hash(password)"
+    },
+    {
+      "id": "authsession-3",
+      "path": "api/cookies.py",
+      "language": "python",
+      "content": "set_cookie(SESSION_COOKIE, httponly=True, samesite='lax', secure=is_production)\nset_cookie(CSRF_COOKIE, httponly=False, samesite=samesite)"
+    },
+    {
+      "id": "metrics-1",
+      "path": "observability/metrics.py",
+      "language": "python",
+      "content": "REGISTRY = CollectorRegistry()\ncounter = Counter('codescope_rag_retrieval_total', labelnames=['outcome'], registry=REGISTRY)\nhistogram = Histogram('codescope_rag_retrieval_duration_seconds', registry=REGISTRY)"
+    },
+    {
+      "id": "metrics-2",
+      "path": "observability/labels.py",
+      "language": "python",
+      "content": "OUTCOME_ALLOWLIST maps unexpected values to 'other'.\n# Bounded outcome labels prevent high cardinality and tenant identifier leaks."
+    },
+    {
+      "id": "metrics-3",
+      "path": "observability/tracing.py",
+      "language": "python",
+      "content": "setup_tracing configures OpenTelemetry FastAPI, SQLAlchemy, and Redis instrumentation.\nrender_metrics exports Prometheus text format at /metrics."
+    },
+    {
+      "id": "githubsync-1",
+      "path": "services/github_repo_sync.py",
+      "language": "python",
+      "content": "async def sync_installation_repositories(session, org_id, installation_row_id):\n    # Reconcile active GitHub repositories against trusted installation rows.\n    return SyncReport(created, updated, deactivated)"
+    },
+    {
+      "id": "githubsync-2",
+      "path": "integrations/github_api_client.py",
+      "language": "python",
+      "content": "async def get_repository_tree(full_name, tree_sha):\n    # Fetches default branch tree entries; truncated trees fail indexing.\n    return GitHubTreeResult(entries, truncated)"
+    },
+    {
+      "id": "githubsync-3",
+      "path": "integrations/github_blob.py",
+      "language": "python",
+      "content": "async def get_blob_text(full_name, blob_sha):\n    # Decodes blob bytes as UTF-8 for chunking; binary blobs are skipped."
+    },
+    {
+      "id": "tenantscope-1",
+      "path": "database/models/code_chunk.py",
+      "language": "python",
+      "content": "ForeignKeyConstraint(['repository_id', 'organization_id'], ['repositories.id', 'repositories.organization_id'])\n# Composite foreign key enforces tenant-consistent chunk rows."
+    },
+    {
+      "id": "tenantscope-2",
+      "path": "services/tenant_repos.py",
+      "language": "python",
+      "content": "async def get_installation_by_github_id(session, github_installation_id):\n    # Tenant identity comes only from the trusted installation row, never payload login."
+    },
+    {
+      "id": "tenantscope-3",
+      "path": "rag/tenant_query.py",
+      "language": "python",
+      "content": "stmt = select(CodeChunk).where(CodeChunk.organization_id == org_id, CodeChunk.repository_id == repo_id)\n# Every retrieval filters by both organization_id and repository_id."
+    },
+    {
+      "id": "errorhandling-1",
+      "path": "api/errors.py",
+      "language": "python",
+      "content": "def register_error_handlers(app):\n    # Unified JSON error envelope: error.code, error.message, error.details.\n    return JSONResponse(status_code, content)"
+    },
+    {
+      "id": "errorhandling-2",
+      "path": "api/middleware.py",
+      "language": "python",
+      "content": "class SecurityHeadersMiddleware:\n    # HSTS, CSP, X-Content-Type-Options; correlation id bound to structlog context."
+    },
+    {
+      "id": "errorhandling-3",
+      "path": "api/auth_errors.py",
+      "language": "python",
+      "content": "raise HTTPException(status_code=401, detail='Authentication required')\n# Signature mismatch returns 403; trusted hosts enforce allowed Host headers."
+    },
+    {
+      "id": "publishing-1",
+      "path": "services/github_review_publishing.py",
+      "language": "python",
+      "content": "async def ensure_publication(session, review, max_attempts):\n    # Intent row in pull_request_review_publications; status pending -> published/superseded."
+    },
+    {
+      "id": "publishing-2",
+      "path": "services/github_review_comments.py",
+      "language": "python",
+      "content": "inline_comments = build_inline_comments(findings, max_comments_per_review)\n# Findings past the inline cap fall back to the summary body."
+    },
+    {
+      "id": "publishing-3",
+      "path": "services/github_review_reconcile.py",
+      "language": "python",
+      "content": "reconcile_publications polls pending intents and publishes or marks superseded.\n# Bounded summary_chars stays below the GitHub API limit."
+    },
+    {
+      "id": "fileingest-1",
+      "path": "services/pull_request_files.py",
+      "language": "python",
+      "content": "async def sync_pull_request_files(session, pull_request, action):\n    # Upserts pull_request_files rows with additions, deletions, changes, blob_sha."
+    },
+    {
+      "id": "fileingest-2",
+      "path": "services/pull_request_patch.py",
+      "language": "python",
+      "content": "if patch_missing or patch is None:\n    # Record patch_missing=True so prompt building skips that diff.\n    return"
+    },
+    {
+      "id": "fileingest-3",
+      "path": "services/pull_request_sync_state.py",
+      "language": "python",
+      "content": "files_sync_state = 'complete' once files_stored_count == files_expected_total.\n# AI review waits for complete state before running."
+    }
+  ],
+  "queries": [
+    {
+      "id": "q-ratelimit",
+      "query": "How does the fixed window rate limit store Redis keys for a hashed client IP?",
+      "relevant_ids": ["ratelimit-1", "ratelimit-2", "ratelimit-3"]
+    },
+    {
+      "id": "q-signature",
+      "query": "Verify HMAC SHA256 webhook signature from the X-Hub-Signature-256 header with constant time compare",
+      "relevant_ids": ["webhooksig-1", "webhooksig-2", "webhooksig-3"]
+    },
+    {
+      "id": "q-vector",
+      "query": "pgvector cosine distance search with 1536 dimension embedding and similarity threshold",
+      "relevant_ids": ["pgvector-1", "pgvector-2", "pgvector-3"]
+    },
+    {
+      "id": "q-queue",
+      "query": "Index queue claim lease with FOR UPDATE SKIP LOCKED and exponential backoff retry",
+      "relevant_ids": ["indexqueue-1", "indexqueue-2", "indexqueue-3"]
+    },
+    {
+      "id": "q-chunking",
+      "query": "chunk_file line splitter with character budget overlap and source file filter",
+      "relevant_ids": ["chunking-1", "chunking-2"]
+    },
+    {
+      "id": "q-validation",
+      "query": "Structured JSON findings validation severity category confidence reviewed filenames",
+      "relevant_ids": ["aivalidation-1", "aivalidation-2", "aivalidation-3"]
+    },
+    {
+      "id": "q-auth",
+      "query": "HMAC signed session cookie CSRF double submit SameSite password hash",
+      "relevant_ids": ["authsession-1", "authsession-2", "authsession-3"]
+    },
+    {
+      "id": "q-metrics",
+      "query": "Prometheus counter histogram bounded outcome labels registry render metrics OpenTelemetry",
+      "relevant_ids": ["metrics-1", "metrics-2", "metrics-3"]
+    },
+    {
+      "id": "q-sync",
+      "query": "GitHub installation repositories sync default branch tree sha blob text",
+      "relevant_ids": ["githubsync-1", "githubsync-2"]
+    },
+    {
+      "id": "q-tenant",
+      "query": "organization_id repository_id composite foreign key tenant scoped query isolation",
+      "relevant_ids": ["tenantscope-1", "tenantscope-2", "tenantscope-3"]
+    },
+    {
+      "id": "q-errors",
+      "query": "JSON error envelope code message details exception handler 401 403",
+      "relevant_ids": ["errorhandling-1", "errorhandling-3"]
+    },
+    {
+      "id": "q-publish",
+      "query": "Review publication inline comments superseded intent GitHub pull request",
+      "relevant_ids": ["publishing-1", "publishing-2", "publishing-3"]
+    }
+  ]
+}

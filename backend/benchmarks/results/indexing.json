@@ -1,0 +1,76 @@
+{
+  "aggregate_throughput": {
+    "chunks_per_second": 1368.02,
+    "files_per_second": 1368.02,
+    "total_chunks": 180,
+    "total_files": 180,
+    "total_wall_seconds": 0.132
+  },
+  "benchmark": "indexing_throughput",
+  "dataset": {
+    "embedding_model": "benchmark-hash-v1 (offline test double)",
+    "full_runs": 3,
+    "synthetic_files_per_run": 60
+  },
+  "environment": {
+    "architecture": "arm64",
+    "concurrency": 1,
+    "cpu_count": 8,
+    "database_dialect": "postgresql+pgvector",
+    "database_host": "localhost:5433",
+    "external_apis": "none (deterministic offline test doubles for GitHub, embeddings, LLM)",
+    "methodology": "Real RepositoryIndexService.index_repository with real PostgreSQL inserts and pgvector writes, fed by an in-memory GitHub tree/blob double and the offline deterministic embedder. Wall time includes service execution and session commit. Throughput = indexed files or written chunks / wall seconds. An incremental no-op run on unchanged tree SHAs is also measured.",
+    "platform": "macOS-26.5.2-arm64-arm-64bit",
+    "postgres_version": "PostgreSQL 17.12 (Debian 17.12-1.pgdg13+1) on aarch64-unknown-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit",
+    "python_version": "3.12.16",
+    "recorded_at_utc": "2026-12-25T15:31:31.665886+00:00",
+    "redis_host": "localhost:6380",
+    "redis_version": "7.4.12"
+  },
+  "full_run_latency_ms": {
+    "count": 3,
+    "max_ms": 54.79,
+    "mean_ms": 43.859,
+    "min_ms": 38.124,
+    "p50_ms": 38.663,
+    "p95_ms": 54.79,
+    "p99_ms": 54.79
+  },
+  "full_runs": [
+    {
+      "chunks_per_second": 1095.09,
+      "chunks_written": 60,
+      "duration_ms": 54.79,
+      "embedding_calls": 1,
+      "files_indexed": 60,
+      "files_per_second": 1095.09,
+      "run": 1,
+      "texts_embedded": 60
+    },
+    {
+      "chunks_per_second": 1551.89,
+      "chunks_written": 60,
+      "duration_ms": 38.663,
+      "embedding_calls": 1,
+      "files_indexed": 60,
+      "files_per_second": 1551.89,
+      "run": 2,
+      "texts_embedded": 60
+    },
+    {
+      "chunks_per_second": 1573.82,
+      "chunks_written": 60,
+      "duration_ms": 38.124,
+      "embedding_calls": 1,
+      "files_indexed": 60,
+      "files_per_second": 1573.82,
+      "run": 3,
+      "texts_embedded": 60
+    }
+  ],
+  "incremental_noop": {
+    "chunks_written": 0,
+    "duration_ms": 4.463,
+    "files_unchanged": 60
+  }
+}

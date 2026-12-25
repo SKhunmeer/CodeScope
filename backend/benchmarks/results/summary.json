@@ -1,0 +1,221 @@
+{
+  "api_endpoints": [
+    {
+      "count": 60,
+      "errors": 0,
+      "max_ms": 0.201,
+      "mean_ms": 0.151,
+      "min_ms": 0.141,
+      "p50_ms": 0.146,
+      "p95_ms": 0.18,
+      "p99_ms": 0.201,
+      "path": "/health",
+      "statuses": {
+        "200": 60
+      }
+    },
+    {
+      "count": 60,
+      "errors": 0,
+      "max_ms": 17.318,
+      "mean_ms": 6.835,
+      "min_ms": 4.072,
+      "p50_ms": 5.666,
+      "p95_ms": 15.469,
+      "p99_ms": 17.318,
+      "path": "/health/ready",
+      "statuses": {
+        "200": 60
+      }
+    },
+    {
+      "count": 60,
+      "errors": 0,
+      "max_ms": 0.828,
+      "mean_ms": 0.735,
+      "min_ms": 0.68,
+      "p50_ms": 0.73,
+      "p95_ms": 0.79,
+      "p99_ms": 0.828,
+      "path": "/metrics",
+      "statuses": {
+        "200": 60
+      }
+    },
+    {
+      "count": 60,
+      "errors": 0,
+      "max_ms": 9.401,
+      "mean_ms": 6.291,
+      "min_ms": 3.001,
+      "p50_ms": 6.248,
+      "p95_ms": 8.125,
+      "p99_ms": 9.401,
+      "path": "/api/v1/auth/me",
+      "statuses": {
+        "200": 60
+      }
+    },
+    {
+      "count": 60,
+      "errors": 0,
+      "max_ms": 20.529,
+      "mean_ms": 14.218,
+      "min_ms": 6.021,
+      "p50_ms": 14.227,
+      "p95_ms": 18.441,
+      "p99_ms": 20.529,
+      "path": "/api/v1/organizations/{org_id}/overview",
+      "statuses": {
+        "200": 60
+      }
+    }
+  ],
+  "api_pooled_latency_ms": {
+    "count": 300,
+    "max_ms": 20.529,
+    "mean_ms": 5.646,
+    "min_ms": 0.141,
+    "p50_ms": 5.575,
+    "p95_ms": 14.762,
+    "p99_ms": 18.441
+  },
+  "end_to_end_review_latency_ms": {
+    "count": 12,
+    "max_ms": 9.487,
+    "mean_ms": 4.893,
+    "min_ms": 3.976,
+    "p50_ms": 4.33,
+    "p95_ms": 9.487,
+    "p99_ms": 9.487
+  },
+  "end_to_end_review_persisted_findings": 12,
+  "end_to_end_review_persisted_reviews": 12,
+  "environment": {
+    "architecture": "arm64",
+    "concurrency": 8,
+    "cpu_count": 8,
+    "database_dialect": "postgresql+pgvector",
+    "database_host": "localhost:5433",
+    "external_apis": "none (deterministic offline test doubles for GitHub, embeddings, LLM)",
+    "methodology": "In-process ASGI via httpx.ASGITransport against the real FastAPI app and its middleware/lifespan, with real PostgreSQL and Redis. Requests per endpoint are issued with a bounded asyncio semaphore; latency is client-observed wall time in ms (nearest-rank percentiles). Warmup requests are excluded. Rate limiting and OTLP export are disabled.",
+    "platform": "macOS-26.5.2-arm64-arm-64bit",
+    "postgres_version": "PostgreSQL 17.12 (Debian 17.12-1.pgdg13+1) on aarch64-unknown-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit",
+    "python_version": "3.12.16",
+    "recorded_at_utc": "2026-12-25T15:31:31.185857+00:00",
+    "redis_host": "localhost:6380",
+    "redis_version": "7.4.12"
+  },
+  "indexing_aggregate_throughput": {
+    "chunks_per_second": 1368.02,
+    "files_per_second": 1368.02,
+    "total_chunks": 180,
+    "total_files": 180,
+    "total_wall_seconds": 0.132
+  },
+  "indexing_incremental_noop": {
+    "chunks_written": 0,
+    "duration_ms": 4.463,
+    "files_unchanged": 60
+  },
+  "parameters": {
+    "api": {
+      "concurrency": 8,
+      "endpoints": 5,
+      "iterations_per_endpoint": 60,
+      "total_requests": 300,
+      "warmup_per_endpoint": 3
+    },
+    "indexing": {
+      "embedding_model": "benchmark-hash-v1 (offline test double)",
+      "full_runs": 3,
+      "synthetic_files_per_run": 60
+    },
+    "rag": {
+      "min_similarity": 0.0,
+      "repeats_per_query": 5,
+      "top_k": 5,
+      "total_eval_queries": 60,
+      "warmup_queries": 2
+    },
+    "rag_dataset": {
+      "corpus_chunks": 39,
+      "description": "Small synthetic repository corpus and graded queries for reproducible pgvector retrieval evaluation. Not real GitHub code.",
+      "embedding_dimensions": 1536,
+      "embedding_model": "benchmark-hash-v1",
+      "graded_relevance_pairs": 33,
+      "name": "codescope-rag-eval-v1",
+      "queries": 12
+    },
+    "reviews": {
+      "embedding_model": "benchmark-hash-v1",
+      "files_per_pr": 6,
+      "model": "benchmark-review-v1",
+      "prs": 12,
+      "rag_corpus_chunks": 20
+    },
+    "workers": {
+      "concurrency": 5,
+      "jobs_per_scenario": 24,
+      "scenarios": 2
+    }
+  },
+  "rag_default_config_retrieval_latency_ms": {
+    "count": 60,
+    "max_ms": 1.206,
+    "mean_ms": 0.866,
+    "min_ms": 0.685,
+    "p50_ms": 0.869,
+    "p95_ms": 0.98,
+    "p99_ms": 1.206
+  },
+  "rag_retrieval_latency_ms": {
+    "count": 60,
+    "max_ms": 1.989,
+    "mean_ms": 1.179,
+    "min_ms": 1.067,
+    "p50_ms": 1.153,
+    "p95_ms": 1.319,
+    "p99_ms": 1.989
+  },
+  "rag_scores": {
+    "mrr@5": 1.0,
+    "precision@5": 0.55,
+    "recall@5": 1.0
+  },
+  "worker_retry_recovery": {
+    "batch_latency_ms": {
+      "count": 4,
+      "max_ms": 64.056,
+      "mean_ms": 43.35,
+      "min_ms": 11.027,
+      "p50_ms": 34.629,
+      "p95_ms": 64.056,
+      "p99_ms": 64.056
+    },
+    "injected_first_attempt_failures": 5,
+    "jobs_per_second": 133.74,
+    "mean_attempts_per_job": 1.208,
+    "status_counts": {
+      "completed": 24
+    },
+    "success_rate": 1.0
+  },
+  "worker_steady_state": {
+    "batch_latency_ms": {
+      "count": 3,
+      "max_ms": 59.118,
+      "mean_ms": 36.268,
+      "min_ms": 14.641,
+      "p50_ms": 35.046,
+      "p95_ms": 59.118,
+      "p99_ms": 59.118
+    },
+    "jobs_per_second": 211.43,
+    "mean_attempts_per_job": 1.0,
+    "status_counts": {
+      "completed": 24
+    },
+    "success_rate": 1.0
+  }
+}

@@ -1,0 +1,106 @@
+{
+  "benchmark": "api_latency",
+  "endpoints": [
+    {
+      "count": 60,
+      "errors": 0,
+      "max_ms": 0.201,
+      "mean_ms": 0.151,
+      "min_ms": 0.141,
+      "p50_ms": 0.146,
+      "p95_ms": 0.18,
+      "p99_ms": 0.201,
+      "path": "/health",
+      "statuses": {
+        "200": 60
+      }
+    },
+    {
+      "count": 60,
+      "errors": 0,
+      "max_ms": 17.318,
+      "mean_ms": 6.835,
+      "min_ms": 4.072,
+      "p50_ms": 5.666,
+      "p95_ms": 15.469,
+      "p99_ms": 17.318,
+      "path": "/health/ready",
+      "statuses": {
+        "200": 60
+      }
+    },
+    {
+      "count": 60,
+      "errors": 0,
+      "max_ms": 0.828,
+      "mean_ms": 0.735,
+      "min_ms": 0.68,
+      "p50_ms": 0.73,
+      "p95_ms": 0.79,
+      "p99_ms": 0.828,
+      "path": "/metrics",
+      "statuses": {
+        "200": 60
+      }
+    },
+    {
+      "count": 60,
+      "errors": 0,
+      "max_ms": 9.401,
+      "mean_ms": 6.291,
+      "min_ms": 3.001,
+      "p50_ms": 6.248,
+      "p95_ms": 8.125,
+      "p99_ms": 9.401,
+      "path": "/api/v1/auth/me",
+      "statuses": {
+        "200": 60
+      }
+    },
+    {
+      "count": 60,
+      "errors": 0,
+      "max_ms": 20.529,
+      "mean_ms": 14.218,
+      "min_ms": 6.021,
+      "p50_ms": 14.227,
+      "p95_ms": 18.441,
+      "p99_ms": 20.529,
+      "path": "/api/v1/organizations/{org_id}/overview",
+      "statuses": {
+        "200": 60
+      }
+    }
+  ],
+  "environment": {
+    "architecture": "arm64",
+    "concurrency": 8,
+    "cpu_count": 8,
+    "database_dialect": "postgresql+pgvector",
+    "database_host": "localhost:5433",
+    "external_apis": "none (deterministic offline test doubles for GitHub, embeddings, LLM)",
+    "methodology": "In-process ASGI via httpx.ASGITransport against the real FastAPI app and its middleware/lifespan, with real PostgreSQL and Redis. Requests per endpoint are issued with a bounded asyncio semaphore; latency is client-observed wall time in ms (nearest-rank percentiles). Warmup requests are excluded. Rate limiting and OTLP export are disabled.",
+    "platform": "macOS-26.5.2-arm64-arm-64bit",
+    "postgres_version": "PostgreSQL 17.12 (Debian 17.12-1.pgdg13+1) on aarch64-unknown-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit",
+    "python_version": "3.12.16",
+    "recorded_at_utc": "2026-12-25T15:31:31.185857+00:00",
+    "redis_host": "localhost:6380",
+    "redis_version": "7.4.12"
+  },
+  "parameters": {
+    "concurrency": 8,
+    "endpoints": 5,
+    "iterations_per_endpoint": 60,
+    "total_requests": 300,
+    "warmup_per_endpoint": 3
+  },
+  "pooled_latency_ms": {
+    "count": 300,
+    "max_ms": 20.529,
+    "mean_ms": 5.646,
+    "min_ms": 0.141,
+    "p50_ms": 5.575,
+    "p95_ms": 14.762,
+    "p99_ms": 18.441
+  }
+}

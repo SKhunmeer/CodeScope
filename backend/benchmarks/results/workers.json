@@ -1,0 +1,135 @@
+{
+  "benchmark": "concurrent_background_review_jobs",
+  "environment": {
+    "architecture": "arm64",
+    "concurrency": 5,
+    "cpu_count": 8,
+    "database_dialect": "postgresql+pgvector",
+    "database_host": "localhost:5433",
+    "external_apis": "none (deterministic offline test doubles for GitHub, embeddings, LLM)",
+    "methodology": "Real WebhookWorker.run_once batches over real PostgreSQL github_webhook_receipts rows (FOR UPDATE SKIP LOCKED claims), WebhookDispatcher, PR file ingestion, pgvector RAG retrieval, review persistence, and worker retry/backoff. Worker concurrency is bounded by WorkerConfig.concurrency; total wall time includes polling and injected retry delays. GitHub/LLM/embedder calls use deterministic offline doubles, not external APIs.",
+    "platform": "macOS-26.5.2-arm64-arm-64bit",
+    "postgres_version": "PostgreSQL 17.12 (Debian 17.12-1.pgdg13+1) on aarch64-unknown-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit",
+    "python_version": "3.12.16",
+    "recorded_at_utc": "2026-12-25T15:31:32.037262+00:00",
+    "redis_host": "unknown",
+    "redis_version": null
+  },
+  "parameters": {
+    "concurrency": 5,
+    "jobs_per_scenario": 24,
+    "scenarios": 2
+  },
+  "scenarios": {
+    "retry_recovery": {
+      "batch_latency_ms": {
+        "count": 4,
+        "max_ms": 64.056,
+        "mean_ms": 43.35,
+        "min_ms": 11.027,
+        "p50_ms": 34.629,
+        "p95_ms": 64.056,
+        "p99_ms": 64.056
+      },
+      "batches": 4,
+      "benchmark": "concurrent_background_review_jobs",
+      "completed_job_duration_ms": {
+        "count": 24,
+        "max_ms": 180.158,
+        "mean_ms": 102.133,
+        "min_ms": 44.63,
+        "p50_ms": 87.659,
+        "p95_ms": 179.851,
+        "p99_ms": 180.158
+      },
+      "completed_reviews_persisted": 24,
+      "environment": {
+        "architecture": "arm64",
+        "concurrency": 5,
+        "cpu_count": 8,
+        "database_dialect": "postgresql+pgvector",
+        "database_host": "localhost:5433",
+        "external_apis": "none (deterministic offline test doubles for GitHub, embeddings, LLM)",
+        "methodology": "Real WebhookWorker.run_once batches over real PostgreSQL github_webhook_receipts rows (FOR UPDATE SKIP LOCKED claims), WebhookDispatcher, PR file ingestion, pgvector RAG retrieval, review persistence, and worker retry/backoff. Worker concurrency is bounded by WorkerConfig.concurrency; total wall time includes polling and injected retry delays. GitHub/LLM/embedder calls use deterministic offline doubles, not external APIs.",
+        "platform": "macOS-26.5.2-arm64-arm-64bit",
+        "postgres_version": "PostgreSQL 17.12 (Debian 17.12-1.pgdg13+1) on aarch64-unknown-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit",
+        "python_version": "3.12.16",
+        "recorded_at_utc": "2026-12-25T15:31:32.299843+00:00",
+        "redis_host": "unknown",
+        "redis_version": null
+      },
+      "jobs_per_second": 133.74,
+      "mean_attempts_per_job": 1.208,
+      "parameters": {
+        "batch_size": 10,
+        "concurrency": 5,
+        "initial_retry_delay_seconds": 0.01,
+        "injected_first_attempt_transient_failures": 5,
+        "jobs": 24,
+        "max_attempts": 3
+      },
+      "scenario": "retry_recovery",
+      "status_counts": {
+        "completed": 24
+      },
+      "success_rate": 1.0,
+      "total_jobs_claimed": 29,
+      "total_wall_seconds": 0.179
+    },
+    "steady_state": {
+      "batch_latency_ms": {
+        "count": 3,
+        "max_ms": 59.118,
+        "mean_ms": 36.268,
+        "min_ms": 14.641,
+        "p50_ms": 35.046,
+        "p95_ms": 59.118,
+        "p99_ms": 59.118
+      },
+      "batches": 3,
+      "benchmark": "concurrent_background_review_jobs",
+      "completed_job_duration_ms": {
+        "count": 24,
+        "max_ms": 114.253,
+        "mean_ms": 78.541,
+        "min_ms": 42.559,
+        "p50_ms": 81.977,
+        "p95_ms": 114.034,
+        "p99_ms": 114.253
+      },
+      "completed_reviews_persisted": 24,
+      "environment": {
+        "architecture": "arm64",
+        "concurrency": 5,
+        "cpu_count": 8,
+        "database_dialect": "postgresql+pgvector",
+        "database_host": "localhost:5433",
+        "external_apis": "none (deterministic offline test doubles for GitHub, embeddings, LLM)",
+        "methodology": "Real WebhookWorker.run_once batches over real PostgreSQL github_webhook_receipts rows (FOR UPDATE SKIP LOCKED claims), WebhookDispatcher, PR file ingestion, pgvector RAG retrieval, review persistence, and worker retry/backoff. Worker concurrency is bounded by WorkerConfig.concurrency; total wall time includes polling and injected retry delays. GitHub/LLM/embedder calls use deterministic offline doubles, not external APIs.",
+        "platform": "macOS-26.5.2-arm64-arm-64bit",
+        "postgres_version": "PostgreSQL 17.12 (Debian 17.12-1.pgdg13+1) on aarch64-unknown-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit",
+        "python_version": "3.12.16",
+        "recorded_at_utc": "2026-12-25T15:31:32.037262+00:00",
+        "redis_host": "unknown",
+        "redis_version": null
+      },
+      "jobs_per_second": 211.43,
+      "mean_attempts_per_job": 1.0,
+      "parameters": {
+        "batch_size": 10,
+        "concurrency": 5,
+        "initial_retry_delay_seconds": 0.01,
+        "injected_first_attempt_transient_failures": 0,
+        "jobs": 24,
+        "max_attempts": 3
+      },
+      "scenario": "steady_state",
+      "status_counts": {
+        "completed": 24
+      },
+      "success_rate": 1.0,
+      "total_jobs_claimed": 24,
+      "total_wall_seconds": 0.114
+    }
+  }
+}
