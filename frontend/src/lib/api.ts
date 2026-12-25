@@ -18,6 +18,7 @@ import type {
   PublicationSummary,
   PullRequestDetail,
   PullRequestListResponse,
+  RepositoryIndexResponse,
   RepositorySummary,
   ReviewDetailResponse,
   SyncReport,
@@ -190,6 +191,18 @@ export const api = {
   ): Promise<PullRequestListResponse> {
     return request(
       `/api/v1/organizations/${orgId}/repositories/${repoId}/pull-requests${query(params)}`,
+    );
+  },
+
+  repositoryIndex(orgId: string, repoId: string): Promise<RepositoryIndexResponse> {
+    return request(`/api/v1/organizations/${orgId}/repositories/${repoId}/index`);
+  },
+
+  triggerRepositoryIndex(orgId: string, repoId: string): Promise<RepositoryIndexResponse> {
+    return request(
+      `/api/v1/organizations/${orgId}/repositories/${repoId}/index`,
+      { method: "POST" },
+      { csrf: true },
     );
   },
 

@@ -7,6 +7,7 @@ import { RequireAuth } from "@/components/Protected";
 import {
   EmptyState,
   ErrorState,
+  IndexStatusBadge,
   LoadingState,
   PageHeader,
   Panel,
@@ -32,6 +33,9 @@ function GitHubPage({ orgId }: { orgId: string }) {
   const [actionNotice, setActionNotice] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [connecting, setConnecting] = useState(false);
+  const [indexingRepoId, setIndexingRepoId] = useState<string | null>(null);
+  const [indexError, setIndexError] = useState<string | null>(null);
+  const [indexNotice, setIndexNotice] = useState<string | null>(null);
 
   async function onConnect(event: FormEvent) {
     event.preventDefault();
@@ -72,6 +76,23 @@ function GitHubPage({ orgId }: { orgId: string }) {
       setBusyId(null);
     }
   }
+
+  async function onIndex(repoId: string, fullName: string) {
+    setIndexError(null);
+    setIndexNotice(null);
+    setIndexingRepoId(repoId);
+    try {
+      const result = await api.triggerRepositoryIndex(orgId, repoId);
+      setIndexNotice(`Index requested for ${fullName} (status: ${result.status ?? "queued"}).`);
+      await repos.refetch();
+    } catch (err) {
+      setIndexError(err instanceof ApiError ? err.message : "Indexing request failed. Please try again.");
+    } finally {
+      setIndexingRepoId(null);
+    }
+  }
+
+  const indexBusy = (status: string | null) => status === "queued" || status === "indexing";
 
   return (
     <>
@@ -216,8 +237,16 @@ function GitHubPage({ orgId }: { orgId: string }) {
               </h2>
               <p className="mb-3 text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
                 Active repositories synced from your installations. Open Repositories to browse
-                pull requests per repository.
+                pull requests per repository. Index a repository to store its code chunks for AI
+                review context and semantic search. Indexing runs in the background worker; this
+                page shows the last known status.
               </p>
+              {indexError ? (
+                <p role="alert" className="mb-4 text-sm font-medium text-red-600 dark:text-red-400">{indexError}</p>
+              ) : null}
+              {indexNotice ? (
+                <p role="status" className="mb-4 text-sm text-emerald-700 dark:text-emerald-400">{indexNotice}</p>
+              ) : null}
               {(repos.data?.items.length ?? 0) === 0 ? (
                 <EmptyState
                   title="No repositories synced yet"
@@ -229,15 +258,36 @@ function GitHubPage({ orgId }: { orgId: string }) {
                     {repos.data?.items.map((repo) => (
                       <li
                         key={repo.id}
-                        className="flex items-center justify-between gap-3 border-zinc-100 px-4 py-3 dark:border-white/[0.06] sm:border-b"
+                        className="flex flex-wrap items-center justify-between gap-3 border-zinc-100 px-4 py-3 dark:border-white/[0.06] sm:border-b"
                       >
-                        <span className="min-w-0 truncate text-sm font-medium text-zinc-900 dark:text-zinc-50">
-                          {repo.full_name}
-                        </span>
-                        <span className="shrink-0 text-xs text-zinc-400 dark:text-zinc-500">
-                          {repo.is_private ? "Private" : "Public"} · {repo.pull_request_count} PR
-                          {repo.pull_request_count === 1 ? "" : "s"}
-                        </span>
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-medium text-zinc-900 dark:text-zinc-50">
+                            {repo.full_name}
+                          </p>
+                          <p className="text-xs text-zinc-400 dark:text-zinc-500">
+                            {repo.is_private ? "Private" : "Public"} · {repo.pull_request_count} PR
+                            {repo.pull_request_count === 1 ? "" : "s"}
+                            {repo.index_status === "ready"
+                              ? ` · ${repo.index_chunk_count} code chunks`
+                              : ""}
+                          </p>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-2">
+                          <IndexStatusBadge status={repo.index_status} />
+                          <button
+                            type="button"
+                            disabled={indexingRepoId === repo.id || indexBusy(repo.index_status)}
+                            onClick={() => void onIndex(repo.id, repo.full_name)}
+                            aria-label={`Index code for ${repo.full_name}`}
+                            className="rounded-md border border-zinc-200 px-2.5 py-1 text-xs font-medium text-zinc-700 transition hover:bg-zinc-50 disabled:opacity-50 dark:border-white/10 dark:text-zinc-200 dark:hover:bg-white/[0.04]"
+                          >
+                            {indexingRepoId === repo.id
+                              ? "Requesting…"
+                              : indexBusy(repo.index_status)
+                                ? "In progress"
+                                : "Index code"}
+                          </button>
+                        </div>
                       </li>
                     ))}
                   </ul>

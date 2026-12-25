@@ -78,6 +78,8 @@ See `.env.example` for the full template. Key groups:
 | Worker | `WEBHOOK_WORKER_ENABLED`, poll/batch/retry settings |
 | AI review | `AI_REVIEW_ENABLED`, `AI_PROVIDER`, `AI_MODEL`, `AI_API_KEY`, `AI_API_BASE_URL`, timeouts/retries |
 | Publishing | `GITHUB_REVIEW_PUBLISHING_ENABLED`, comment/summary limits |
+| Repository indexing (RAG) | `RAG_ENABLED`, `AI_EMBEDDING_MODEL`, `AI_EMBEDDING_API_KEY`, `AI_EMBEDDING_DIMENSIONS` (1536), chunk/size/top-k settings |
+| LangSmith tracing | `LANGSMITH_TRACING`, `LANGSMITH_API_KEY`, `LANGSMITH_PROJECT`, `LANGSMITH_ENDPOINT` |
 | Frontend | `NEXT_PUBLIC_API_BASE_URL` (browser-visible API URL, default `http://localhost:8000`) |
 | Rate limiting | `RATE_LIMIT_ENABLED`, `RATE_LIMIT_TRUSTED_PROXIES`, login/register/installation limit and window variables (see `.env.example`) |
 
@@ -148,6 +150,28 @@ Redis call fails, the request is allowed and a
 until Redis recovers. `/health/ready` reports Redis as degraded at the same
 time. Keep other controls (WAF, proxy limits) in place if Redis can be down.
 See `docs/task8-audit.md` for details.
+
+## Repository code indexing (RAG)
+
+Set `RAG_ENABLED=true` and an embedding model to index repository code.
+Code is fetched from GitHub, split into chunks, embedded, and stored in
+PostgreSQL with pgvector (`vector(1536)`).
+
+- The API only enqueues index work. Run the index worker as a separate
+  process: `uv run codescope-index-worker` (Compose profile `index-worker`).
+- Owners and admins trigger an index from Settings, or with
+  `POST /api/v1/organizations/{org_id}/repositories/{repo_id}/index`.
+- `GET` on the same path returns the index status: `pending`, `queued`,
+  `indexing`, `ready`, or `failed`. Settings and Repositories show this
+  status.
+- Repository sync enqueues active repositories and removes indexes for
+  repositories GitHub no longer reports.
+- When enabled, AI reviews retrieve code chunks for the PR and add them to
+  the prompt in a separate untrusted block. The review detail page shows
+  the retrieved files with similarity scores.
+
+`LANGSMITH_TRACING=true` sends retrieval, prompt, LLM, and validation steps
+to LangSmith; unset keys make tracing a no-op. See `docs/observability.md`.
 
 ## Tests
 

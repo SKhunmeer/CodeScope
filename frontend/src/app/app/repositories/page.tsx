@@ -8,6 +8,7 @@ import { RequireAuth } from "@/components/Protected";
 import {
   EmptyState,
   ErrorState,
+  IndexStatusBadge,
   LoadingState,
   PageHeader,
   StaleBanner,
@@ -133,6 +134,15 @@ function RepositoriesPage({ orgId }: { orgId: string }) {
                     {repo.default_branch} · {repo.is_private ? "Private" : "Public"} · updated{" "}
                     {relativeTime(repo.updated_at)}
                   </p>
+                  <div className="mt-2 flex items-center gap-2 text-xs text-zinc-500 dark:text-zinc-400">
+                    <span className="text-zinc-400 dark:text-zinc-500">Code index</span>
+                    <IndexStatusBadge status={repo.index_status} />
+                    {repo.index_status === "ready" ? (
+                      <span className="text-zinc-400 dark:text-zinc-500">
+                        · {repo.index_chunk_count} chunks
+                      </span>
+                    ) : null}
+                  </div>
 
                   <div className="mt-4 flex items-center justify-between border-t border-zinc-100 pt-3.5 text-xs dark:border-white/[0.06]">
                     <span className="font-medium text-zinc-700 dark:text-zinc-200">

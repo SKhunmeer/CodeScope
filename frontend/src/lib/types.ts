@@ -64,6 +64,8 @@ export interface SyncReport {
   github_ids: number[];
 }
 
+export type IndexStatus = "pending" | "queued" | "indexing" | "ready" | "failed";
+
 export interface RepositorySummary {
   id: string;
   name: string;
@@ -72,7 +74,34 @@ export interface RepositorySummary {
   is_private: boolean;
   status: string;
   pull_request_count: number;
+  index_status: IndexStatus | null;
+  index_chunk_count: number;
   updated_at: string | null;
+}
+
+export interface RepositoryIndexInfo {
+  id: string;
+  status: IndexStatus;
+  index_commit_sha: string | null;
+  embedding_model: string | null;
+  embedding_dimensions: number | null;
+  file_count: number;
+  chunk_count: number;
+  attempt_count: number;
+  requested_at: string | null;
+  started_at: string | null;
+  finished_at: string | null;
+  last_indexed_at: string | null;
+  next_retry_at: string | null;
+  last_error: string | null;
+}
+
+/** GET adds rag_enabled; POST (enqueue) returns the index shape only. */
+export interface RepositoryIndexResponse {
+  rag_enabled?: boolean;
+  repository_id: string;
+  status: IndexStatus | null;
+  index: RepositoryIndexInfo | null;
 }
 
 export interface RepositoryRef {
@@ -160,12 +189,25 @@ export interface ReviewResult {
   provider_name: string;
   model_name: string;
   prompt_version: string;
+  rag_enabled: boolean;
+  rag_chunk_count: number;
+  rag_sources: RagSource[] | null;
   summary: string | null;
   finding_count: number;
   files_reviewed: number;
   files_skipped: number;
   failure_reason: string | null;
   reviewed_at: string | null;
+}
+
+/** Bounded repository-context source metadata stored on a review. */
+export interface RagSource {
+  chunk_id: string;
+  file_path: string;
+  start_line: number;
+  end_line: number;
+  symbol: string | null;
+  similarity: number;
 }
 
 export interface PublicationInfo {

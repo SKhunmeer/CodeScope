@@ -156,6 +156,11 @@ function ReviewPage({ orgId, reviewId }: { orgId: string; reviewId: string }) {
               <Row label="Prompt version">{review.prompt_version}</Row>
               <Row label="Findings">{review.finding_count}</Row>
               <Row label="Files reviewed / skipped">{review.files_reviewed} / {review.files_skipped}</Row>
+              <Row label="Repository context">
+                {review.rag_enabled
+                  ? `${review.rag_chunk_count} code chunk${review.rag_chunk_count === 1 ? "" : "s"} retrieved`
+                  : "Not used"}
+              </Row>
               <Row label="Reviewed at">{formatDateTime(review.reviewed_at)}</Row>
               <Row label="Commit"><span className="font-mono text-[13px]">{shortSha(review.reviewed_commit_sha)}</span></Row>
             </dl>
@@ -163,6 +168,27 @@ function ReviewPage({ orgId, reviewId }: { orgId: string; reviewId: string }) {
               Findings cover only the files sent to the model. A finding with no line range is file-level and cannot be posted as an inline comment.
             </p>
           </Panel>
+          {review.rag_enabled && review.rag_sources && review.rag_sources.length > 0 ? (
+            <Panel className="px-4 py-3">
+              <h2 className="text-sm font-semibold tracking-tight">Retrieved repository context</h2>
+              <p className="mt-1 text-xs leading-relaxed text-zinc-400 dark:text-zinc-500">
+                Code chunks added to the review prompt. Similarity is the vector match score.
+              </p>
+              <ul className="mt-2 divide-y divide-zinc-100 text-xs dark:divide-white/[0.06]">
+                {review.rag_sources.map((source) => (
+                  <li key={source.chunk_id} className="py-2">
+                    <p className="truncate font-mono text-[12px] text-zinc-800 dark:text-zinc-100">
+                      {source.file_path}:{source.start_line}-{source.end_line}
+                    </p>
+                    <p className="mt-0.5 text-zinc-500 dark:text-zinc-400">
+                      {source.symbol ? `${source.symbol} · ` : ""}
+                      similarity {typeof source.similarity === "number" ? source.similarity.toFixed(3) : "—"}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            </Panel>
+          ) : null}
           <PublicationCard publication={publication} />
           <Link href="/app/history" className="block text-center text-xs font-medium text-blue-600 hover:underline dark:text-blue-400">
             See this review in Review History →

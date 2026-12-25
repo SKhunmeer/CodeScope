@@ -162,6 +162,18 @@ export function ReviewStatusBadge({ status }: { status: string | null | undefine
   return <StatusBadge label={status} dotClass={dots[status] ?? "bg-zinc-400"} />;
 }
 
+export function IndexStatusBadge({ status }: { status: string | null | undefined }) {
+  if (!status) return <StatusBadge label="Not indexed" dotClass="bg-zinc-400 dark:bg-zinc-600" />;
+  const dots: Record<string, string> = {
+    ready: "bg-emerald-500",
+    failed: "bg-red-500",
+    pending: "bg-amber-500",
+    queued: "bg-blue-500",
+    indexing: "bg-blue-500",
+  };
+  return <StatusBadge label={status} dotClass={dots[status] ?? "bg-zinc-400"} />;
+}
+
 export function PublicationBadge({ status }: { status: string | null | undefined }) {
   if (!status) return <StatusBadge label="Not published" dotClass="bg-zinc-400 dark:bg-zinc-600" />;
   const dots: Record<string, string> = {
