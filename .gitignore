@@ -22,8 +22,8 @@ venv/
 .agents/
 .claude/
 .freebuff/
-kiri/
-.kiro/skills/
+kiro/
+.kiro/
 
 # Coverage and test artifacts
 .coverage

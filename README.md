@@ -2,24 +2,67 @@
 
 **AI-powered, multi-tenant GitHub pull request review platform.**
 
-CodeScope connects to GitHub repositories as a GitHub App, indexes source code
-into PostgreSQL with pgvector, and runs retrieval-augmented AI reviews in
-durable background workers. Findings are stored per organization and, when
-enabled, published back to GitHub as pull request reviews. A Next.js dashboard
-gives each organization a scoped view of installations, repositories, pull
-requests, reviews, and publication history.
+CodeScope turns GitHub pull requests into code-aware AI reviews. It connects
+as a GitHub App, indexes repository source into PostgreSQL with pgvector, and
+runs retrieval-augmented reviews in durable background workers. Findings stay
+scoped to each organization and, when enabled, are published back to GitHub.
+A Next.js dashboard gives every organization a view of its installations,
+repositories, pull requests, reviews, and publication history.
 
-Teams get automated PR feedback, but most review bots only see the diff.
-CodeScope adds repository context through semantic code retrieval while keeping
-strict tenant isolation, durable webhook processing, and observable
-background work.
+Most review bots only see the diff. CodeScope retrieves relevant repository
+context, enforces strict tenant isolation, and processes webhooks and reviews
+reliably outside the request path.
 
 [![CI](https://github.com/Skhunmeer/CodeScope/actions/workflows/ci.yml/badge.svg)](https://github.com/Skhunmeer/CodeScope/actions/workflows/ci.yml)
-![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
-![FastAPI](https://img.shields.io/badge/FastAPI-0.115-009688?logo=fastapi&logoColor=white)
-![Next.js 14](https://img.shields.io/badge/Next.js-14-000000?logo=nextdotjs&logoColor=white)
-![PostgreSQL 17 + pgvector](https://img.shields.io/badge/PostgreSQL-17%20%2B%20pgvector-4169E1?logo=postgresql&logoColor=white)
-![Redis 7](https://img.shields.io/badge/Redis-7-DC382D?logo=redis&logoColor=white)
+![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB?style=flat-square&logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-0.115+-009688?style=flat-square&logo=fastapi&logoColor=white)
+![Next.js 14](https://img.shields.io/badge/Next.js-14-000000?style=flat-square&logo=nextdotjs&logoColor=white)
+![PostgreSQL 17 + pgvector](https://img.shields.io/badge/PostgreSQL-17%20%2B%20pgvector-4169E1?style=flat-square&logo=postgresql&logoColor=white)
+![Redis 7](https://img.shields.io/badge/Redis-7-DC382D?style=flat-square&logo=redis&logoColor=white)
+
+| GitHub | Live demo | Documentation |
+| --- | --- | --- |
+| [Skhunmeer/CodeScope](https://github.com/Skhunmeer/CodeScope) | Pending — no public deployment yet | [Docs index](#further-documentation) |
+
+## Engineering highlights
+
+- **Production-style multi-tenancy.** Organization-scoped SQL, composite
+  foreign keys, RBAC (OWNER/ADMIN/member), CSRF protection, and session
+  cookies that fail closed without a secret.
+- **Durable background processing.** HMAC-verified webhook receipts, lease-based
+  claims, retries with backoff, and separate webhook and index worker
+  processes. Reviews never run in the API request path.
+- **Code-aware RAG.** Incremental repository indexing, batched embeddings,
+  overlap-aware chunking, stale chunk deletion, and tenant-scoped pgvector
+  cosine search.
+- **Reliable AI reviews.** Provider adapters, bounded prompts with untrusted
+  data blocks, structured output validation, and duplicate-review protection
+  by `(pull request, head SHA, prompt version)`.
+- **Observability.** JSON structured logs with correlation IDs, Prometheus
+  metrics, OpenTelemetry traces, and optional LangSmith tracing for AI/RAG.
+- **Verified by tests and CI.** 521 backend tests and 15 frontend tests pass in
+  GitHub Actions on the latest commit.
+
+### Verified benchmark highlights
+
+Reproducible local benchmark results from `backend/benchmarks/results/`, recorded
+on 2026-12-25 on an 8-CPU macOS arm64 machine with PostgreSQL 17 + pgvector and
+Redis 7. External GitHub, embedding, and LLM calls used deterministic offline
+replacements, and the RAG dataset is small and synthetic. These are **local
+measurements, not production SLAs**.
+
+| Measure | Result |
+| --- | ---: |
+| API pooled latency (300 requests, concurrency 8) | p95 **14.762 ms** |
+| RAG Recall@5 | **1.00** |
+| RAG Precision@5 | **0.55** |
+| RAG MRR@5 | **1.00** |
+| Indexing throughput | **1,368 files/sec** |
+| Background worker jobs (steady state + retry recovery) | **24/24 completed** |
+
+Methodology and limits are documented in
+[Performance and RAG evaluation](#performance-and-rag-evaluation) and
+[`docs/performance-benchmarks.md`](docs/performance-benchmarks.md).
 
 ## Key capabilities
 
@@ -51,6 +94,17 @@ background work.
 - **Performance benchmarking and RAG evaluation.** Standalone benchmark
   harness, reproducible RAG evaluation dataset, and committed raw results in
   `backend/benchmarks/results/`.
+
+## Screenshots
+
+Screenshots come from the local dashboard with clearly labelled demo fixture
+data. They are not live GitHub data.
+
+| Dashboard overview | AI review detail |
+| --- | --- |
+| <img src="frontend/screenshots/10-overview-light.png" alt="CodeScope dashboard overview"> | <img src="frontend/screenshots/06-ai-review-detail.png" alt="CodeScope AI review detail"> |
+| **Settings and GitHub connection** | **Repositories** |
+| <img src="frontend/screenshots/09-settings.png" alt="CodeScope settings"> | <img src="frontend/screenshots/04-repositories.png" alt="CodeScope repositories"> |
 
 ## Architecture
 
@@ -121,9 +175,42 @@ flowchart LR
 
 ## Technology stack
 
-| Area | Technologies |
+**Frontend**
+
+![Next.js](https://img.shields.io/badge/Next.js%2014-000000?style=flat-square&logo=nextdotjs&logoColor=white)
+![React](https://img.shields.io/badge/React%2018-61DAFB?style=flat-square&logo=react&logoColor=black)
+![TypeScript](https://img.shields.io/badge/TypeScript%205-3178C6?style=flat-square&logo=typescript&logoColor=white)
+![Tailwind CSS](https://img.shields.io/badge/Tailwind%20CSS%203-06B6D4?style=flat-square&logo=tailwindcss&logoColor=white)
+![TanStack Query](https://img.shields.io/badge/TanStack%20Query%205-FF4154?style=flat-square&logo=reactquery&logoColor=white)
+
+**Backend**
+
+![Python](https://img.shields.io/badge/Python%203.12-3776AB?style=flat-square&logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-009688?style=flat-square&logo=fastapi&logoColor=white)
+![Pydantic](https://img.shields.io/badge/Pydantic%20v2-E92063?style=flat-square&logo=pydantic&logoColor=white)
+![SQLAlchemy](https://img.shields.io/badge/SQLAlchemy%202-D71F00?style=flat-square&logo=sqlalchemy&logoColor=white)
+![Alembic](https://img.shields.io/badge/Alembic-6BA81E?style=flat-square&logo=alembic&logoColor=white)
+
+**Data and infrastructure**
+
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL%2017-4169E1?style=flat-square&logo=postgresql&logoColor=white)
+![pgvector](https://img.shields.io/badge/pgvector-4169E1?style=flat-square&logo=postgresql&logoColor=white)
+![Redis](https://img.shields.io/badge/Redis%207-DC382D?style=flat-square&logo=redis&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker%20Compose-2496ED?style=flat-square&logo=docker&logoColor=white)
+![GitHub Actions](https://img.shields.io/badge/GitHub%20Actions-2088FF?style=flat-square&logo=githubactions&logoColor=white)
+![uv](https://img.shields.io/badge/uv-DE5FE9?style=flat-square&logo=uv&logoColor=white)
+
+**AI, observability, and testing**
+
+![OpenTelemetry](https://img.shields.io/badge/OpenTelemetry-425CC7?style=flat-square&logo=opentelemetry&logoColor=white)
+![Prometheus](https://img.shields.io/badge/Prometheus-E6522C?style=flat-square&logo=prometheus&logoColor=white)
+![LangSmith](https://img.shields.io/badge/LangSmith-1C3C3C?style=flat-square&logo=langchain&logoColor=white)
+![pytest](https://img.shields.io/badge/pytest-0A9EDC?style=flat-square&logo=pytest&logoColor=white)
+![Vitest](https://img.shields.io/badge/Vitest-6E9F18?style=flat-square&logo=vitest&logoColor=white)
+
+| Area | Details |
 | --- | --- |
-| Frontend | Next.js 14 (App Router), React 18, TypeScript 5, Tailwind CSS 3, TanStack Query 5 |
+| Frontend | Next.js 14 (App Router), React 18, TypeScript 5, Tailwind CSS 3, TanStack Query 5, Vitest, Testing Library |
 | Backend | Python 3.12, FastAPI, Uvicorn, Pydantic v2, pydantic-settings, SQLAlchemy 2 (async), asyncpg, Alembic |
 | Database | PostgreSQL 17 with pgvector, Redis 7 |
 | AI / RAG | OpenAI-compatible chat and embeddings endpoints, Anthropic adapter, pgvector cosine retrieval, LangSmith tracing (optional) |
@@ -531,20 +618,23 @@ uv run alembic downgrade base
 uv run alembic upgrade head
 ```
 
-### Verified results
+### Verified CI results
 
-Checked locally on 2026-12-25 against PostgreSQL 17 + pgvector and Redis 7:
+The latest successful GitHub Actions run on commit `9b7908c` passed both jobs:
 
-- Backend: **521 tests passed** (unit + integration) in 14.08 s.
-- Frontend: `npm run typecheck` and `npm run lint` passed; **15 tests passed**
-  in 3 files.
-- Benchmark unit tests: 11 passed; full benchmark suite ran end to end.
+- **Backend tests and migrations:** **521 tests passed** (unit + integration).
+  The job also checked the single migration head and ran a fresh upgrade,
+  drift check, full downgrade, and re-upgrade.
+- **Frontend checks and build:** lint, typecheck, **15 tests passed** in 3 files,
+  and the production build passed.
 
-GitHub Actions (`.github/workflows/ci.yml`) runs the backend test suite,
-single-head migration check, fresh upgrade/check/downgrade/upgrade, and the
-frontend lint, typecheck, tests, and production build on every push to `main`
-and on pull requests. The workflow has not been verified by a live GitHub
-Actions run from this environment.
+Locally, the benchmark unit tests (11) pass and the full benchmark suite runs
+end to end.
+
+GitHub Actions (`.github/workflows/ci.yml`) runs these checks on every push to
+`main` and on pull requests.
+
+Deployment status: **pending**. No public deployment URL is available yet.
 
 ## Performance and RAG evaluation
 
@@ -624,13 +714,15 @@ All 12 reviews persisted 12 findings.
 
 - These are single-machine local measurements, not production SLAs or
   capacity guarantees.
-- The RAG dataset is small and synthetic. Embeddings use a deterministic
-  hashed-lexical test double, so Recall@5, Precision@5, and MRR@5 verify
-  retrieval wiring and tenant-scoped pgvector filtering, not production
-  semantic quality.
+- The RAG dataset is small and synthetic (39 chunks, 12 queries). Embeddings
+  use a deterministic hashed-lexical test double, so Recall@5, Precision@5,
+  and MRR@5 verify retrieval wiring and tenant-scoped pgvector filtering, not
+  production semantic quality.
 - GitHub, LLM, and embedding calls in benchmarks are offline deterministic
   doubles. Live provider latency will dominate production review and indexing
   time and must be validated with real credentials.
+- Indexing throughput is measured on 60 synthetic files per run, and worker
+  results cover 24 jobs per scenario at concurrency 5.
 - Re-run the suite before using any number for planning:
 
 ```bash
@@ -717,6 +809,9 @@ For now, open an issue or pull request on
 
 ## Further documentation
 
+- **Live demo:** pending — no public deployment is available yet.
+- **GitHub repository:**
+  [Skhunmeer/CodeScope](https://github.com/Skhunmeer/CodeScope)
 - [`docs/performance-benchmarks.md`](docs/performance-benchmarks.md) — benchmark
   environment, methodology, and measured results.
 - [`docs/github-webhooks.md`](docs/github-webhooks.md) — webhook receipt
